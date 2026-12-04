@@ -18,6 +18,9 @@ function createRuntimeStyles(rootId, controlsId) {
     "> [data-app-shell-workspace-row] > [data-app-shell-workspace]";
   const workspaceFrame = `body [data-app-shell-frame]:has(${workspace} > [data-app-shell-surface-backing])`;
   const chatLayout = "[data-app-shell-main-content-layout]";
+  // The new-chat composer paints its body. Thread composers paint the root.
+  const homeComposerBody = "> [data-composer-body][data-composer-layout]";
+  const composerSurface = `body :is([data-composer-surface-variant]:not(:has(${homeComposerBody})), [data-composer-surface-variant] ${homeComposerBody})`;
   const rightFocus =
     "[data-app-shell-main-surface] [data-app-shell-focus-area='right-panel']";
   const paneViewport = "[data-app-shell-pane-content-viewport]";
@@ -414,9 +417,9 @@ function createRuntimeStyles(rootId, controlsId) {
       body :is([data-app-shell-page-sidebar]:not([data-app-shell-frame]), [data-app-shell-trailing-sidebar], [data-app-shell-pane-content-viewport]) :where([class~='bg-surface'], [data-testid='diff-preview-scroll'], pre:not(.composer-diff-simple-line pre)) { background-color: var(--codex-wallpaper-raised) !important; }
       body [data-app-shell-main-surface] :where([data-testid='webmcp-tool-scroll'], [data-summary-panel-variant]) { border-radius: var(--codex-wallpaper-radius) !important; box-shadow: inset 0 0 0 1px var(--codex-wallpaper-line-strong), 0 12px 34px rgb(0 0 0 / .18) !important; }
       body [data-pip-obstacle='thread-footer-leading'] { background-color: var(--codex-wallpaper-raised) !important; }
-      body [data-composer-surface-variant] { background-color: var(--codex-wallpaper-raised) !important; border-radius: var(--codex-wallpaper-radius) !important; box-shadow: inset 0 0 0 1px var(--codex-wallpaper-line-strong), 0 12px 32px rgb(0 0 0 / .16) !important; }
-      body [data-composer-surface-variant]:hover { background-color: color-mix(in srgb, var(--app-color-text-foreground, rgb(245 245 250)) 4%, var(--codex-wallpaper-raised)) !important; }
-      body [data-composer-surface-variant]:focus-within { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--app-color-text-foreground, rgb(245 245 250)) 32%, transparent), 0 12px 32px rgb(0 0 0 / .16) !important; }
+      ${composerSurface} { background-color: var(--codex-wallpaper-raised) !important; border-radius: var(--codex-wallpaper-radius) !important; box-shadow: inset 0 0 0 1px var(--codex-wallpaper-line-strong), 0 12px 32px rgb(0 0 0 / .16) !important; }
+      ${composerSurface}:hover { background-color: color-mix(in srgb, var(--app-color-text-foreground, rgb(245 245 250)) 4%, var(--codex-wallpaper-raised)) !important; }
+      ${composerSurface}:focus-within { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--app-color-text-foreground, rgb(245 245 250)) 32%, transparent), 0 12px 32px rgb(0 0 0 / .16) !important; }
       body [data-app-shell-main-content-top-fade] > [aria-hidden='true'] { background-image: linear-gradient(${canvas}, transparent) !important; }
       /* Fade the scrolling content without painting over the wallpaper. */
       body [data-app-shell-main-content-layout] ${scrollFade} { background-image: none !important; }

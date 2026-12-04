@@ -7403,6 +7403,83 @@ test("settings presets import export migration and scoped resets form a complete
   });
 });
 
+test("the new chat and thread composers both paint a single wallpaper surface", async (t) => {
+  const fixture = await startHtmlFixture(`<!doctype html>
+    <style>
+      :root { --app-color-background-surface-under: rgb(20, 20, 20); }
+      [data-composer-surface-variant] { --composer-layout-surface-fill: rgb(54, 54, 54); }
+      .native-composer-surface {
+        background-color: var(--composer-layout-surface-fill);
+        border-radius: 20px;
+        box-shadow: 0 0 0 1px rgb(96, 96, 96);
+      }
+      [data-responsive-home-utility-bar] { background-color: rgb(38, 38, 38); }
+    </style>
+    <main data-app-shell-main-surface>
+      <div id="home" data-composer-surface-variant="default">
+        <div data-responsive-home-utility-bar>New chat workspace</div>
+        <div id="home-body" class="native-composer-surface" data-composer-body data-composer-layout="multiline">
+          <textarea>First message draft</textarea>
+        </div>
+      </div>
+      <div id="thread" class="native-composer-surface" data-composer-surface-variant="default" data-composer-layout="multiline">
+        <div id="thread-body" data-composer-body><textarea></textarea></div>
+      </div>
+    </main>`);
+  const { port, options } = await startRuntimeFixture(
+    t,
+    { library: [] },
+    fixture
+  );
+  const read = (selector) =>
+    evaluateInPage(
+      port,
+      `(() => {
+        const { backgroundColor, boxShadow, borderRadius } = getComputedStyle(document.querySelector(${JSON.stringify(selector)}));
+        return { backgroundColor, boxShadow, borderRadius };
+      })()`,
+      options
+    );
+  const nativeHome = await read("#home");
+  const nativeBody = await read("#home-body");
+  const nativeToolbar = await read("[data-responsive-home-utility-bar]");
+  assert.equal(nativeBody.backgroundColor, "rgb(54, 54, 54)");
+  await applyStaticBackground(port, options);
+
+  const adaptedBody = await read("#home-body");
+  assert.notEqual(adaptedBody.backgroundColor, nativeBody.backgroundColor);
+  assert.deepEqual(adaptedBody, await read("#thread"));
+  assert.deepEqual(await read("#home"), nativeHome);
+  assert.deepEqual(await read("#thread-body"), nativeHome);
+  assert.deepEqual(
+    await read("[data-responsive-home-utility-bar]"),
+    nativeToolbar
+  );
+
+  await evaluateInPage(
+    port,
+    'document.querySelector("#home textarea").focus()',
+    options
+  );
+  const focusedHome = await read("#home-body");
+  assert.notEqual(focusedHome.boxShadow, adaptedBody.boxShadow);
+  await evaluateInPage(
+    port,
+    'document.querySelector("#thread textarea").focus()',
+    options
+  );
+  assert.deepEqual(await read("#thread"), focusedHome);
+
+  await evaluateInPage(
+    port,
+    "globalThis.__codexWallpaperApi.disable(false)",
+    options
+  );
+  assert.deepEqual(await read("#home"), nativeHome);
+  assert.deepEqual(await read("#home-body"), nativeBody);
+  assert.deepEqual(await read("#thread"), nativeBody);
+});
+
 test("the read-only profile account row retains its native opacity and cursor when wallpaper is toggled", async (t) => {
   const fixture = await startHtmlFixture(`<!doctype html><meta charset="utf-8">
     <style>@layer utilities { .account { opacity: .9; cursor: default; } }</style>
