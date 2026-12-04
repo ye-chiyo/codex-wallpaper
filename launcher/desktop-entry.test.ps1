@@ -1,7 +1,21 @@
 $ErrorActionPreference = 'Stop'
-$root = Join-Path ([IO.Path]::GetTempPath()) ('codex-wallpaper-desktop-' + [guid]::NewGuid().ToString('N'))
+$temporaryFolder = [IO.Path]::GetFullPath([IO.Path]::GetTempPath())
+$root = Join-Path $temporaryFolder ('codex-wallpaper-desktop-' + [guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($root)
 $env:CODEX_WALLPAPER_SUPPRESS_ERROR_UI = '1'
+
+function Close-DesktopFixtureProcess([Diagnostics.Process]$Process) {
+    try {
+        if (-not $Process.HasExited) {
+            try { $Process.Kill() } catch [InvalidOperationException] {
+                if (-not $Process.HasExited) { throw }
+            }
+            if (-not $Process.WaitForExit(5000)) { throw 'The desktop fixture did not exit during cleanup.' }
+        }
+    } finally {
+        $Process.Dispose()
+    }
+}
 
 try {
     $compiler = Join-Path ([Runtime.InteropServices.RuntimeEnvironment]::GetRuntimeDirectory()) 'csc.exe'
@@ -41,8 +55,7 @@ exit 17
             throw "Expected one console-free PowerShell invocation and exit code 17. Got exit code $($process.ExitCode)."
         }
     } finally {
-        if (-not $process.HasExited) { $process.Kill() }
-        $process.Dispose()
+        Close-DesktopFixtureProcess $process
     }
     Write-Host 'Passed: GUI launcher calls its Windows PowerShell script once without a console.'
 
@@ -119,8 +132,7 @@ exit 9
             throw 'Failure dialog did not return the launcher exit code.'
         }
     } finally {
-        if (-not $process.HasExited) { $process.Kill() }
-        $process.Dispose()
+        Close-DesktopFixtureProcess $process
         $env:CODEX_WALLPAPER_SUPPRESS_ERROR_UI = '1'
     }
     Write-Host 'Passed: launcher failures show a dialog with the user-facing reason.'
@@ -146,8 +158,7 @@ exit 17
             throw 'Graphics launcher should exit with its script while a background child holds the output pipe.'
         }
     } finally {
-        if (-not $process.HasExited) { $process.Kill() }
-        $process.Dispose()
+        Close-DesktopFixtureProcess $process
     }
     Write-Host 'Passed: a background child holding stdout cannot postpone desktop handoff.'
 
@@ -284,8 +295,7 @@ exit 17
             if (-not $process.WaitForExit(10000)) { throw 'Desktop startup preview fixture timed out.' }
             if ($process.ExitCode -ne 17) { throw "Expected preview $($case.Expected), exit code $($process.ExitCode)." }
         } finally {
-            if (-not $process.HasExited) { $process.Kill() }
-            $process.Dispose()
+            Close-DesktopFixtureProcess $process
         }
     }
     Write-Host 'Passed: valid preview acknowledges after paint, disabled and corrupt previews skip the window.'
@@ -348,8 +358,7 @@ exit 0
             throw 'Desktop launcher should still return the script exit code.'
         }
     } finally {
-        if (-not $process.HasExited) { $process.Kill() }
-        $process.Dispose()
+        Close-DesktopFixtureProcess $process
     }
 
     $testPoster = Join-Path $root 'square.png'
@@ -368,8 +377,7 @@ exit 0
         if (-not $process.WaitForExit(10000)) { throw 'Desktop loading animation fixture timed out.' }
         if ($process.ExitCode -ne 0) { throw "Desktop loading animation fixture failed with exit code $($process.ExitCode)." }
     } finally {
-        if (-not $process.HasExited) { $process.Kill() }
-        $process.Dispose()
+        Close-DesktopFixtureProcess $process
     }
     Write-Host 'Passed: square fallback keeps its proportions; the mark settles in the center and the overlay fades out.'
 
@@ -388,8 +396,7 @@ exit 0
             if (-not $process.WaitForExit(10000)) { throw 'Desktop video fixture timed out.' }
             if ($process.ExitCode -ne 0) { throw "Desktop video fixture failed with exit code $($process.ExitCode)." }
         } finally {
-            if (-not $process.HasExited) { $process.Kill() }
-            $process.Dispose()
+            Close-DesktopFixtureProcess $process
         }
         Write-Host 'Passed: the wallpaper presents both source video frames before any loading mark.'
     } else {
@@ -398,5 +405,9 @@ exit 0
 } finally {
     Remove-Item Env:\CODEX_WALLPAPER_SUPPRESS_ERROR_UI -ErrorAction SilentlyContinue
     Remove-Item Env:\CODEX_WALLPAPER_EXPECT_PREVIEW -ErrorAction SilentlyContinue
-    [IO.Directory]::Delete($root, $true)
+    $fixturePath = (Resolve-Path -LiteralPath $root).ProviderPath
+    if ([IO.Path]::GetDirectoryName($fixturePath) -ine $temporaryFolder.TrimEnd('\', '/')) {
+        throw 'The desktop fixture directory is outside the expected temporary folder.'
+    }
+    [IO.Directory]::Delete($fixturePath, $true)
 }

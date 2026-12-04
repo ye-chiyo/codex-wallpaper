@@ -15,7 +15,9 @@ const page = "app://-/index.html";
 const cancelled = Symbol("cancelled");
 const execFileAsync = promisify(execFile);
 const previewCache = process.env.CODEX_WALLPAPER_STARTUP_CACHE;
-const updateStartupPreview = previewCache ? createStartupPreviewStore(previewCache) : null;
+const updateStartupPreview = previewCache
+  ? createStartupPreviewStore(previewCache)
+  : null;
 let awaitingPresentation = process.argv[3] === "--desktop-preview";
 const compatibilityProbe = process.argv.includes("--compatibility-probe");
 const compatibilityTimeout = Math.max(
@@ -91,14 +93,23 @@ async function reportPresentation(lost) {
   const result = await Promise.race([
     lost,
     presentationDeadline,
-    sessionEvaluate(session, "globalThis.__codexWallpaperApi?.waitForStartupPresentation()").catch(() => cancelled),
+    sessionEvaluate(
+      session,
+      "globalThis.__codexWallpaperApi?.waitForStartupPresentation()"
+    ).catch(() => cancelled),
   ]);
   if (result === cancelled) return;
   const { status, interfaceAt, frameAt } =
-    result === "timeout" ? { status: "timeout" } : result ?? {};
+    result === "timeout" ? { status: "timeout" } : (result ?? {});
   if (!["visible", "disabled", "timeout"].includes(status)) return;
   awaitingPresentation = false;
-  await reply({ state: "presentation", status, interfaceAt, frameAt, hostPid: process.pid }).catch(() => {});
+  await reply({
+    state: "presentation",
+    status,
+    interfaceAt,
+    frameAt,
+    hostPid: process.pid,
+  }).catch(() => {});
 }
 
 async function waitForSession(signal) {
@@ -109,8 +120,7 @@ async function waitForSession(signal) {
       });
       if (candidate) return candidate;
     } catch (error) {
-      if (error?.code === "ambiguous-main-page")
-        phase = "ambiguous-main-page";
+      if (error?.code === "ambiguous-main-page") phase = "ambiguous-main-page";
       if (!signal) throw error;
       if (error?.code === "ECONNREFUSED") return null;
       if (error?.message !== "WebSocket failed") throw error;
@@ -125,18 +135,12 @@ async function waitForMainInterface(stop) {
   const deadline = Date.now() + compatibilityTimeout;
   while (Date.now() < deadline) {
     const state = await Promise.race([
-      sessionEvaluate(
-        session,
-        "globalThis.__codexWallpaperApi?.state()"
-      ),
+      sessionEvaluate(session, "globalThis.__codexWallpaperApi?.state()"),
       stop,
     ]);
     if (state === cancelled) return cancelled;
     if (state?.mainInterfaceShown) return state;
-    const pause = await Promise.race([
-      delay(150).then(() => true),
-      stop,
-    ]);
+    const pause = await Promise.race([delay(150).then(() => true), stop]);
     if (pause === cancelled) return cancelled;
   }
   return null;
@@ -226,9 +230,20 @@ try {
           payload.startupVideo = { id: match[1], started: Number(match[2]) };
       }
       if (targetLost || signal?.aborted || (!kept && parentClosed)) continue;
-      const source = runtimeSource(payload, true, true, Boolean(updateStartupPreview));
+      const source = runtimeSource(
+        payload,
+        true,
+        true,
+        Boolean(updateStartupPreview)
+      );
       phase = "host-unavailable";
-      attaching = attachWallpaperHost({ port, session, page, source, updateStartupPreview });
+      attaching = attachWallpaperHost({
+        port,
+        session,
+        page,
+        source,
+        updateStartupPreview,
+      });
       const attached = await Promise.race([stop, attaching]);
       if (attached === cancelled) continue;
       host = attached;
@@ -236,6 +251,7 @@ try {
       if (!host) throw new Error(phase);
       phase = "runtime-not-ready";
       mounting = true;
+      const expected = candidateIdentity();
       const wallpaper = await Promise.race([
         stop,
         sessionEvaluate(
@@ -245,8 +261,17 @@ try {
           globalThis.__codexWallpaperStartupPid = ${process.pid};
           const existing = globalThis.__codexWallpaperApi;
           if (existing) {
-            const state = await existing.configureHost();
-            return { ...state, identity: existing.identity() };
+            const identity = existing.identity?.();
+            if (
+              identity?.runtimeHash === ${JSON.stringify(expected.runtimeHash)} &&
+              identity?.styleHash === ${JSON.stringify(expected.styleHash)}
+            ) {
+              const state = await existing.configureHost();
+              return { ...state, identity: existing.identity() };
+            }
+            if (typeof existing.discardStartup !== "function")
+              throw new Error("runtime-replacement-unavailable");
+            await existing.discardStartup();
           }
           const state = await ${source};
           return { ...state, identity: globalThis.__codexWallpaperApi.identity() };
@@ -254,7 +279,6 @@ try {
         ),
       ]);
       if (wallpaper === cancelled || signal?.aborted) continue;
-      const expected = candidateIdentity();
       if (
         !wallpaper?.hostReady ||
         !["enabled", "disabled"].includes(wallpaper.state) ||

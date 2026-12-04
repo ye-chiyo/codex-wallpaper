@@ -64,7 +64,7 @@ Codex Wallpaper 面向 Windows 版 Codex 桌面端，把本地图片、视频、
 
    也可以在 GitHub 点击 **Code → Download ZIP**，完整解压后打开解压目录。
 
-2. **先核对 Codex 包。** 只有结果恰好一条、且 `PackageFullName` 与上表一项完全一致，才继续安装依赖。无结果、多条结果或包名不同，请使用 Windows 开始菜单中的官方 Codex 入口，等壁纸项目支持你的安装包。
+2. **先核对 Codex 包。** 结果应恰好有一条。上表列出使用精确哈希快速路径的版本。可信但未登记的版本可先用下文的只读状态命令确认 `CompatibilityMode: probe`，再继续安装。找不到唯一包或状态核验失败时，请使用 Windows 开始菜单中的官方 Codex 入口。
 
    ```powershell
    Get-AppxPackage -Name OpenAI.Codex | Select-Object PackageFullName, Version

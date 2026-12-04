@@ -832,6 +832,32 @@ test(
 );
 
 test(
+  "startup replaces an existing stale runtime before reattaching the host",
+  { timeout: 8000 },
+  async (t) => {
+    const current = candidateIdentity();
+    const stale = {
+      runtimeHash: "0".repeat(64),
+      styleHash: "1".repeat(64),
+    };
+    let replaced = false;
+    const cdp = await startExactCdpFixture(t, (expression) => {
+      if (expression.includes("await existing.discardStartup()")) {
+        replaced = true;
+        return { state: "enabled", hostReady: true, identity: current };
+      }
+      return { state: "enabled", hostReady: true, identity: stale };
+    });
+    const receipt = await runStartupHandoff(t, cdp);
+    assert.equal(receipt.Outcome, "wallpaper-ready");
+    assert.equal(receipt.HostReady, true);
+    assert.equal(replaced, true);
+    assert.equal(cdp.hostConnections, 1);
+    assert.deepEqual(receipt.Wallpaper.identity, current);
+  }
+);
+
+test(
   "compatibility probe fails closed when the current Codex interface never appears",
   { timeout: 8000 },
   async (t) => {
@@ -1481,6 +1507,19 @@ test("browser startup uses the bound host during first recovery and discards a f
   ]`),
     [false, "undefined", "undefined", saved]
   );
+});
+
+test("a regular runtime reports wallpaper presentation without desktop startup", async (t) => {
+  const { port, options } = await startRuntimeFixture(t, { library: [] });
+  await applyStaticBackground(port, options);
+  const status = await evaluateInPage(
+    port,
+    `new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() =>
+      resolve(globalThis.__codexWallpaperApi.startupPresentation())
+    )))`,
+    options
+  );
+  assert.equal(status, "visible");
 });
 
 test("dedicated startup reveals wallpaper and controls after the active Codex interface paints", async (t) => {
@@ -7403,11 +7442,72 @@ test("settings presets import export migration and scoped resets form a complete
   });
 });
 
+test("wallpaper preserves the timeline fade across host changes, disable, and observer setup failure", async (t) => {
+  const html = `<!doctype html>
+    <main data-app-shell-main-content-layout>
+      <div id="wrapper"><i id="fade" aria-hidden="true" class="[--app-shell-content-fade,]"></i>
+        <div id="timeline" data-app-action-timeline-scroll></div></div>
+      <div><div><i aria-hidden="true" class="[--app-shell-content-fade,]"></i></div>
+        <div id="outside" data-app-action-timeline-scroll></div></div>
+    </main>`;
+  const { port, options } = await startRuntimeFixture(
+    t,
+    { library: [] },
+    await startHtmlFixture(html)
+  );
+  await applyStaticBackground(port, options);
+  const states = await evaluateInPage(
+    port,
+    `(async () => {
+    const api = globalThis.__codexWallpaperApi;
+    const fade = document.querySelector('#fade');
+    const timeline = document.querySelector('#timeline');
+    const snapshot = () => ({
+      mask: getComputedStyle(timeline).maskImage,
+      unrelated: getComputedStyle(document.querySelector('#outside')).maskImage,
+      marked: timeline.parentElement.hasAttribute('data-codex-wallpaper-scroll-fade'),
+    });
+    const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+    const initial = snapshot();
+    fade.setAttribute('aria-hidden', 'false');
+    await frame();
+    const unqualified = snapshot();
+    fade.setAttribute('aria-hidden', 'true');
+    await frame();
+    const remasked = snapshot();
+    await api.disable(false);
+    const disabled = snapshot();
+    const observe = MutationObserver.prototype.observe;
+    MutationObserver.prototype.observe = function (target, options) {
+      if (options.attributeFilter?.includes('data-app-shell-main-content-layout'))
+        throw new Error('fixture: observer unavailable');
+      return observe.call(this, target, options);
+    };
+    try {
+      await api.enable(false);
+      return { initial, unqualified, remasked, disabled, fallback: snapshot() };
+    } finally {
+      MutationObserver.prototype.observe = observe;
+    }
+  })()`,
+    options
+  );
+  const plain = { mask: "none", unrelated: "none", marked: false };
+  const mask = "linear-gradient(rgba(0, 0, 0, 0), rgb(0, 0, 0) 40px)";
+  assert.deepEqual(states, {
+    initial: { ...plain, mask, marked: true },
+    unqualified: plain,
+    remasked: { ...plain, mask, marked: true },
+    disabled: plain,
+    fallback: { ...plain, mask },
+  });
+});
+
 test("the read-only profile account row retains its native opacity and cursor when wallpaper is toggled", async (t) => {
   const fixture = await startHtmlFixture(`<!doctype html><meta charset="utf-8">
     <style>@layer utilities { .account { opacity: .9; cursor: default; } }</style>
-    <button aria-label="Open profile menu" aria-haspopup="menu" aria-expanded="true"></button>
-    <div role="menu" data-radix-menu-content data-state="open">
+    <button id="profile-trigger" aria-label="Open profile menu" aria-haspopup="menu" aria-expanded="true" aria-controls="profile-menu"></button>
+    <div id="profile-menu" role="menu" data-radix-menu-content data-state="open" aria-labelledby="profile-trigger">
       <div>
         <div role="presentation">
           <div id="account" class="account" role="menuitem" aria-disabled="true" data-disabled>
@@ -7416,6 +7516,13 @@ test("the read-only profile account row retains its native opacity and cursor wh
         </div>
         <div id="other" role="menuitem" aria-disabled="true" data-disabled>Unavailable action</div>
       </div>
+    </div>
+    <div role="menu" data-radix-menu-content data-state="open">
+      <div><div role="presentation">
+        <div id="lookalike" class="account" role="menuitem" aria-disabled="true" data-disabled>
+          <div data-menu-row-content><span data-leading-icon-slot="menu"></span>Unavailable elsewhere</div>
+        </div>
+      </div></div>
     </div>`);
   const { port, options } = await startRuntimeFixture(
     t,
@@ -7424,21 +7531,46 @@ test("the read-only profile account row retains its native opacity and cursor wh
   );
   const read = (source) => evaluateInPage(port, source, options);
   const rows = () =>
-    read(`[...document.querySelectorAll('#account, #other')].map(row => {
+    read(`[...document.querySelectorAll('#account, #other, #lookalike')].map(row => {
     const { opacity, cursor } = getComputedStyle(row);
     return { opacity, cursor, disabled: row.getAttribute('aria-disabled'), nativeDisabled: row.hasAttribute('data-disabled') };
   })`);
   const native = await rows();
   assert.equal(native[0].opacity, "0.9");
-  const enabled = [
-    native[0],
-    { ...native[1], opacity: "0.48", cursor: "not-allowed" },
-  ];
+  const dimmed = native.map((row) => ({
+    ...row,
+    opacity: "0.48",
+    cursor: "not-allowed",
+  }));
+  const enabled = [native[0], ...dimmed.slice(1)];
+  const markerCount = () =>
+    read(
+      `document.querySelectorAll('[data-codex-wallpaper-profile-menu]').length`
+    );
+  const expand = (value) =>
+    read(
+      `document.querySelector('#profile-trigger').setAttribute('aria-expanded', '${value}')`
+    );
 
   await applyStaticBackground(port, options);
   assert.deepEqual(await rows(), enabled);
+  assert.equal(await markerCount(), 1);
+  await expand(false);
+  assert.deepEqual(await rows(), dimmed);
+  assert.equal(await markerCount(), 0);
+  await expand(true);
+  assert.deepEqual(await rows(), enabled);
+  await read(`{
+    const menu = document.querySelector('#profile-menu');
+    const next = menu.cloneNode(true);
+    next.removeAttribute('data-codex-wallpaper-profile-menu');
+    menu.replaceWith(next);
+  }`);
+  assert.deepEqual(await rows(), enabled);
+  assert.equal(await markerCount(), 1);
   await read("globalThis.__codexWallpaperApi.disable(false)");
   assert.deepEqual(await rows(), native);
+  assert.equal(await markerCount(), 0);
   await read("globalThis.__codexWallpaperApi.enable(false)");
   assert.deepEqual(await rows(), enabled);
 });
@@ -7547,18 +7679,212 @@ test("usage rows retain their hover tooltip and open native usage settings while
   );
 });
 
+test("legacy side-panel styles use a scoped runtime marker", async (t) => {
+  const { port, options } = await startRuntimeFixture(t);
+  await applyStaticBackground(port, options);
+  const selectors = await evaluateInPage(
+    port,
+    `Array.from(
+      document.getElementById("${rootId}-style").sheet.cssRules,
+      (rule) => rule.selectorText
+    ).filter(
+      (selector) =>
+        !selector?.includes(
+          ":not([data-codex-wallpaper-right-panel])"
+        ) &&
+        (selector?.includes("data-codex-wallpaper-right-panel") ||
+          selector?.includes("data-codex-wallpaper-right-content"))
+    )`,
+    options
+  );
+  assert.equal(selectors.length, 2, JSON.stringify(selectors));
+  for (const selector of selectors)
+    assert.doesNotMatch(selector, /:has\(/u, selector);
+});
+
+test("right-panel and workspace styles follow the workspace backing", async (t) => {
+  const fixture = await startHtmlFixture(`<!doctype html><meta charset="utf-8">
+    <div data-app-shell-frame>
+      <div data-app-shell-workspace-row>
+        <div id="legacy-workspace" data-app-shell-workspace>
+          <div data-app-shell-surface-backing></div>
+          <main data-app-shell-main-surface>
+            <div id="legacy-right" data-app-shell-focus-area="right-panel">
+              <div id="legacy-diff" data-testid="diff-preview-scroll" style="background-color: rgb(20 30 40)"></div>
+            </div>
+            <aside id="legacy-shell" data-app-shell-focus-area="right-panel" style="background-color: rgb(30 40 50)">
+              <div role="tabpanel"></div>
+              <div data-app-shell-pane-content-viewport></div>
+            </aside>
+          </main>
+        </div>
+      </div>
+    </div>`);
+  const { port, options } = await startRuntimeFixture(
+    t,
+    { library: [] },
+    fixture
+  );
+  const read = () =>
+    evaluateInPage(
+      port,
+      `(() => ({
+        marker: document.querySelector("#legacy-right").hasAttribute("data-codex-wallpaper-right-content"),
+        background: getComputedStyle(document.querySelector("#legacy-diff")).backgroundColor,
+      }))()`,
+      options
+    );
+  const nextPaint = () =>
+    evaluateInPage(
+      port,
+      `new Promise((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(resolve))
+      )`,
+      options
+    );
+  const readWorkspace = () =>
+    evaluateInPage(
+      port,
+      `(() => {
+        const frame = document.querySelector("[data-app-shell-frame]");
+        return {
+          marked: frame.hasAttribute("data-codex-wallpaper-workspace-frame"),
+          background: getComputedStyle(frame).backgroundColor,
+        };
+      })()`,
+      options
+    );
+  const native = await read();
+  assert.deepEqual(native, {
+    marker: false,
+    background: "rgb(20, 30, 40)",
+  });
+  const readShell = () =>
+    evaluateInPage(
+      port,
+      `(() => ({
+        marker: document.querySelector("#legacy-shell").hasAttribute("data-codex-wallpaper-right-panel"),
+        background: getComputedStyle(document.querySelector("#legacy-shell")).backgroundColor,
+      }))()`,
+      options
+    );
+  const nativeShell = await readShell();
+  assert.deepEqual(nativeShell, {
+    marker: false,
+    background: "rgb(30, 40, 50)",
+  });
+  await applyStaticBackground(port, options);
+  assert.deepEqual(await readWorkspace(), {
+    marked: true,
+    background: "rgba(0, 0, 0, 0)",
+  });
+  assert.deepEqual(await read(), native);
+  const adaptedShell = await readShell();
+  assert.equal(adaptedShell.marker, true);
+  assert.notEqual(adaptedShell.background, nativeShell.background);
+  assert.ok(
+    Number(adaptedShell.background.match(/\/ ([\d.]+)\)$/)?.[1]) >= 0.8,
+    JSON.stringify(adaptedShell)
+  );
+  await evaluateInPage(
+    port,
+    `(() => {
+      const pane = document.createElement("div");
+      pane.dataset.appShellPaneContentViewport = "";
+      document.querySelector("#legacy-right").append(pane);
+    })()`,
+    options
+  );
+  await nextPaint();
+  assert.deepEqual(await read(), {
+    marker: true,
+    background: "rgba(0, 0, 0, 0)",
+  });
+  await evaluateInPage(
+    port,
+    `document.querySelector("[data-app-shell-surface-backing]").removeAttribute("data-app-shell-surface-backing")`,
+    options
+  );
+  await nextPaint();
+  assert.deepEqual(await read(), native);
+  const unbackedWorkspace = await readWorkspace();
+  assert.equal(unbackedWorkspace.marked, false);
+  assert.notEqual(unbackedWorkspace.background, "rgba(0, 0, 0, 0)");
+  await evaluateInPage(
+    port,
+    `(() => {
+      const backing = document.querySelector("#legacy-workspace > div");
+      backing.dataset.appShellSurfaceBacking = "";
+    })()`,
+    options
+  );
+  await nextPaint();
+  assert.deepEqual(await read(), {
+    marker: true,
+    background: "rgba(0, 0, 0, 0)",
+  });
+  await evaluateInPage(
+    port,
+    `document.querySelector("#legacy-right [data-app-shell-pane-content-viewport]").removeAttribute("data-app-shell-pane-content-viewport")`,
+    options
+  );
+  await nextPaint();
+  assert.deepEqual(await read(), native);
+  await evaluateInPage(
+    port,
+    `document.querySelector("#legacy-right > div").dataset.appShellPaneContentViewport = ""`,
+    options
+  );
+  await nextPaint();
+  assert.deepEqual(await read(), {
+    marker: true,
+    background: "rgba(0, 0, 0, 0)",
+  });
+  await evaluateInPage(
+    port,
+    `document.querySelector("[data-app-shell-frame]").removeAttribute("data-app-shell-frame")`,
+    options
+  );
+  await nextPaint();
+  assert.equal((await read()).marker, false);
+  await evaluateInPage(
+    port,
+    `document.querySelector("#legacy-workspace").parentElement.parentElement.setAttribute("data-app-shell-frame", "")`,
+    options
+  );
+  await nextPaint();
+  assert.equal((await readWorkspace()).marked, true);
+  await evaluateInPage(
+    port,
+    "globalThis.__codexWallpaperApi.disable()",
+    options
+  );
+  assert.deepEqual(await read(), native);
+  assert.deepEqual(await readShell(), nativeShell);
+  assert.equal((await readWorkspace()).marked, false);
+});
+
 test("modern tab side panels use the wallpaper surface material", async (t) => {
   const { port, options } = await startRuntimeFixture(t, { library: [] });
   const createPanel = `(() => {
     const panel = document.createElement("aside");
+    panel.id = "tabbed-right-panel";
     panel.dataset.appShellFocusArea = "right-panel";
     panel.innerHTML = '<div id="app-shell-tab-panel-fixture" role="tabpanel"><div id="modern-right-surface" class="electron:bg-surface" style="background-color: rgb(35 35 35)">Changes</div></div>';
+    const untabbed = document.createElement("aside");
+    untabbed.id = "untabbed-right-panel";
+    untabbed.dataset.appShellFocusArea = "right-panel";
+    untabbed.style.backgroundColor = "rgb(20 30 40)";
     document.querySelector("[data-app-shell-main-surface]").append(panel);
+    document.querySelector("[data-app-shell-main-surface]").append(untabbed);
   })()`;
   await evaluateInPage(port, createPanel, options);
   const appearance = `(() => ({
-    panel: getComputedStyle(document.querySelector("aside[data-app-shell-focus-area='right-panel']")).backgroundColor,
+    panel: getComputedStyle(document.querySelector("#tabbed-right-panel")).backgroundColor,
     surface: getComputedStyle(document.querySelector("#modern-right-surface")).backgroundColor,
+    untabbed: getComputedStyle(document.querySelector("#untabbed-right-panel")).backgroundColor,
+    panelMarked: document.querySelector("#tabbed-right-panel").hasAttribute("data-codex-wallpaper-right-panel"),
+    untabbedMarked: document.querySelector("#untabbed-right-panel").hasAttribute("data-codex-wallpaper-right-panel"),
   }))()`;
   const native = await evaluateInPage(port, appearance, options);
   await applyStaticBackground(port, { ...options, payload: { library: [] } });
@@ -7570,12 +7896,85 @@ test("modern tab side panels use the wallpaper surface material", async (t) => {
   );
   assert.notEqual(adapted.surface, native.surface);
   assert.notEqual(adapted.surface, "rgba(0, 0, 0, 0)");
+  assert.equal(adapted.panelMarked, true);
+  assert.equal(adapted.untabbed, native.untabbed);
+  assert.equal(adapted.untabbedMarked, false);
+  await evaluateInPage(
+    port,
+    `(() => {
+      const panel = document.querySelector("#tabbed-right-panel");
+      panel.removeAttribute("data-app-shell-focus-area");
+      return new Promise((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(resolve))
+      );
+    })()`,
+    options
+  );
+  const unfocused = await evaluateInPage(port, appearance, options);
+  assert.equal(unfocused.panelMarked, false);
+  assert.equal(unfocused.panel, native.panel);
+  await evaluateInPage(
+    port,
+    `(() => {
+      const panel = document.querySelector("#tabbed-right-panel");
+      panel.dataset.appShellFocusArea = "right-panel";
+      return new Promise((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(resolve))
+      );
+    })()`,
+    options
+  );
+  assert.equal(
+    (await evaluateInPage(port, appearance, options)).panelMarked,
+    true
+  );
+  await evaluateInPage(
+    port,
+    `(() => {
+      const panel = document.querySelector("#untabbed-right-panel");
+      panel.innerHTML = '<div role="tabpanel">Files</div>';
+      return new Promise((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(resolve))
+      );
+    })()`,
+    options
+  );
+  const markedLater = await evaluateInPage(port, appearance, options);
+  assert.equal(markedLater.untabbedMarked, true);
+  assert.notEqual(markedLater.untabbed, native.untabbed);
+  await evaluateInPage(
+    port,
+    `(() => {
+      const panel = document.querySelector("#untabbed-right-panel");
+      panel.querySelector("[role='tabpanel']").setAttribute("role", "none");
+      return new Promise((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(resolve))
+      );
+    })()`,
+    options
+  );
+  const unmarked = await evaluateInPage(port, appearance, options);
+  assert.equal(unmarked.untabbedMarked, false);
+  assert.equal(unmarked.untabbed, native.untabbed);
   await evaluateInPage(
     port,
     "globalThis.__codexWallpaperApi.disable()",
     options
   );
-  assert.deepEqual(await evaluateInPage(port, appearance, options), native);
+  const disabled = await evaluateInPage(port, appearance, options);
+  assert.equal(disabled.panelMarked, false);
+  assert.deepEqual(
+    {
+      panel: disabled.panel,
+      surface: disabled.surface,
+      untabbed: disabled.untabbed,
+    },
+    {
+      panel: native.panel,
+      surface: native.surface,
+      untabbed: native.untabbed,
+    }
+  );
 });
 
 test("the native settings dialog shows the wallpaper without a background tint", async (t) => {
