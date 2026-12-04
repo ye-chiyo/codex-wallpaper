@@ -294,6 +294,11 @@ function createRuntimeStyles(rootId, controlsId) {
       body [data-app-shell-trailing-sidebar] [role='tablist'] { background-color: transparent !important; box-shadow: inset 0 -1px 0 var(--codex-wallpaper-line); }
       body [data-app-shell-trailing-sidebar] file-tree-container { --trees-bg-override: transparent !important; background-color: transparent !important; }
       body [data-app-shell-page-surface] { background-color: transparent !important; backdrop-filter: none; }
+      /* The browser is mounted outside the workspace, in a separate stacking context. */
+      body:has(${rightFocus} [role='tabpanel']:not([inert], [aria-hidden='true']) [data-browser-sidebar-primary-focus-target])
+        > [data-embedded-frame-host-root]:has(> [data-browser-host-root] > [data-browser-sidebar-webview][data-app-shell-focus-area='right-panel']) {
+        z-index: 2;
+      }
       body [data-browser-sidebar-webview] { background-color: var(--app-color-background-surface-under, rgb(12, 12, 16)) !important; opacity: 1 !important; }
       body [data-browser-sidebar-webview] > webview { background-color: var(--app-color-background-surface-under, rgb(12, 12, 16)) !important; }
       body [data-app-shell-frame] { background-color: ${frame} !important; }

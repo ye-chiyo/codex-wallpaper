@@ -7578,6 +7578,105 @@ test("modern tab side panels use the wallpaper surface material", async (t) => {
   assert.deepEqual(await evaluateInPage(port, appearance, options), native);
 });
 
+test("the right-panel browser paints and receives clicks above the workspace", async (t) => {
+  const fixture = await startHtmlFixture(`<!doctype html><meta charset="utf-8">
+    <style>
+      body { margin: 0; }
+      main { position: relative; isolation: isolate; height: 100vh; }
+      aside, [data-browser-sidebar-webview] { position: fixed; inset: 100px 0 0 55%; }
+      aside { z-index: 41; }
+      aside > div { height: 100%; }
+      [data-embedded-frame-host-root], [data-browser-host-root] { position: fixed; inset: 0; pointer-events: none; }
+      [data-browser-host-root] { contain: paint; clip-path: inset(32px 0 0); }
+      [data-browser-sidebar-webview] { pointer-events: auto; }
+      iframe { display: block; width: 100%; height: 100%; border: 0; }
+      #native-overlay { position: fixed; inset: 120px 16px auto auto; z-index: 100; }
+    </style>
+    <main data-app-shell-main-surface>
+      <aside data-app-shell-focus-area="right-panel">
+        <div role="tabpanel"><div data-browser-sidebar-primary-focus-target></div></div>
+      </aside>
+    </main>
+    <div data-embedded-frame-host-root>
+      <div data-browser-host-root>
+        <div data-browser-sidebar-webview data-app-shell-focus-area="right-panel">
+          <iframe id="browser-guest" srcdoc="<body style='margin:0;min-height:100vh;background:rgb(24,188,108)' onclick='document.body.dataset.clicked=1'>Guest page</body>"></iframe>
+        </div>
+      </div>
+    </div>
+    <div id="native-overlay" role="dialog" aria-modal="true" hidden><button>Native dialog action</button></div>`);
+  const { port, options } = await startRuntimeFixture(
+    t,
+    { library: [] },
+    fixture
+  );
+  const evaluate = (expression) => evaluateInPage(port, expression, options);
+  const guestReceivesPointer = `(() => {
+    const guest = document.querySelector("#browser-guest");
+    const rect = guest.getBoundingClientRect();
+    return document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2) === guest;
+  })()`;
+  assert.equal(await evaluate(guestReceivesPointer), true);
+  await applyStaticBackground(port, options);
+  assert.equal(
+    await evaluate(guestReceivesPointer),
+    true,
+    "the workspace covered the embedded page"
+  );
+  const clip = await evaluate(`(() => {
+    const rect = document.querySelector("#browser-guest").getBoundingClientRect();
+    return { x: Math.round(rect.x + rect.width / 2), y: Math.round(rect.y + rect.height / 2), width: 1, height: 1, scale: 1 };
+  })()`);
+  const { data } = await callMainPage(
+    port,
+    "Page.captureScreenshot",
+    { format: "png", clip },
+    options.page,
+    true
+  );
+  const pixel = await evaluate(`(async () => {
+    const image = new Image();
+    image.src = "data:image/png;base64,${data}";
+    await image.decode();
+    const context = document.createElement("canvas").getContext("2d");
+    context.drawImage(image, 0, 0);
+    return Array.from(context.getImageData(0, 0, 1, 1).data);
+  })()`);
+  assert.deepEqual(pixel, [24, 188, 108, 255]);
+  assert.equal(
+    await clickAtElementCenter(port, options, "#browser-guest"),
+    true
+  );
+  assert.equal(
+    await evaluate(
+      `document.querySelector("#browser-guest").contentDocument.body.dataset.clicked`
+    ),
+    "1"
+  );
+
+  await evaluate(`document.querySelector("#native-overlay").hidden = false`);
+  assert.equal(
+    await clickAtElementCenter(port, options, "#native-overlay button"),
+    true
+  );
+  await evaluate(`(() => {
+    document.querySelector("#native-overlay").hidden = true;
+    document.querySelector("[role='tabpanel']").inert = true;
+    document.querySelector("[data-browser-sidebar-webview]").style.visibility = "hidden";
+  })()`);
+  const rootLevel = `getComputedStyle(document.querySelector("[data-embedded-frame-host-root]")).zIndex`;
+  assert.equal(await evaluate(rootLevel), "auto");
+  assert.equal(await evaluate(guestReceivesPointer), false);
+  await evaluate(`(() => {
+    document.querySelector("[role='tabpanel']").inert = false;
+    document.querySelector("[data-browser-sidebar-webview]").style.visibility = "visible";
+  })()`);
+  assert.equal(await evaluate(guestReceivesPointer), true);
+  await evaluate("globalThis.__codexWallpaperApi.disable(false)");
+  assert.equal(await evaluate(rootLevel), "auto");
+  assert.equal(await evaluate(guestReceivesPointer), true);
+});
+
 test("the native settings dialog shows the wallpaper without a background tint", async (t) => {
   const { port, options } = await startRuntimeFixture(t);
   await evaluateInPage(
