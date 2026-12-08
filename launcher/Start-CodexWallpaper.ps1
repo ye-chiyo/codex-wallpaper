@@ -2,6 +2,7 @@ param(
     [switch]$Launch,
     [switch]$Unattended,
     [switch]$EnableStartup,
+    [switch]$WithStartupPreview,
     [switch]$DisableStartup,
     [switch]$StartupStatus,
     [string]$ReceiptRoot
@@ -36,24 +37,49 @@ function Get-WallpaperStartupArguments($LauncherPath) {
     return '-NoProfile -NonInteractive -STA -WindowStyle Hidden -File "{0}" -Launch -Unattended' -f $LauncherPath
 }
 
+function Get-WallpaperDesktopArguments($LauncherPath) {
+    return '"{0}" --unattended' -f $LauncherPath
+}
+
+function Build-WallpaperStartupDesktop($LauncherPath, $DesktopPath) {
+    [void][IO.Directory]::CreateDirectory((Split-Path -Parent $DesktopPath))
+    $source = Join-Path (Split-Path -Parent $LauncherPath) 'CodexWallpaperDesktop.cs'
+    $compiler = Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+    $temporary = Join-Path (Split-Path -Parent $DesktopPath) ("desktop-build-{0}.exe" -f [guid]::NewGuid())
+    try {
+        $output = & $compiler /nologo /target:winexe /platform:x64 /optimize+ `
+            /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.Web.Extensions.dll `
+            "/out:$temporary" $source
+        if ($LASTEXITCODE -ne 0) { throw "Could not build the Startup desktop launcher. $($output -join ' ')" }
+        if ([IO.File]::Exists($DesktopPath)) {
+            [IO.File]::Replace($temporary, $DesktopPath, [System.Management.Automation.Language.NullString]::Value)
+        }
+        else { [IO.File]::Move($temporary, $DesktopPath) }
+    } finally {
+        [IO.File]::Delete($temporary)
+    }
+}
+
 function Test-WallpaperStartupOwned($Shortcut) {
     return $Shortcut.Description -eq (Get-WallpaperStartupDescription)
 }
 
-function Set-WallpaperStartup($StartupFolder, $LauncherPath, $PowerShellPath) {
+function Set-WallpaperStartup($StartupFolder, $LauncherPath, $PowerShellPath, $DesktopPath, [switch]$WithPreview) {
     [void][IO.Directory]::CreateDirectory($StartupFolder)
     $entryPath = Get-WallpaperStartupEntryPath $StartupFolder
-    $status = Get-WallpaperStartupStatus $StartupFolder $LauncherPath $PowerShellPath
+    $status = Get-WallpaperStartupStatus $StartupFolder $LauncherPath $PowerShellPath $DesktopPath
     if ($status.Status -ne 'disabled' -and -not $status.Owned) {
         throw 'A different Startup entry already uses the dedicated name.'
     }
+    if ($WithPreview) { Build-WallpaperStartupDesktop $LauncherPath $DesktopPath }
     $shell = New-Object -ComObject WScript.Shell
     try {
         $shortcut = $shell.CreateShortcut($entryPath)
-        $shortcut.TargetPath = $PowerShellPath
-        $shortcut.Arguments = Get-WallpaperStartupArguments $LauncherPath
+        $shortcut.TargetPath = if ($WithPreview) { $DesktopPath } else { $PowerShellPath }
+        $shortcut.Arguments = if ($WithPreview) { Get-WallpaperDesktopArguments $LauncherPath }
+            else { Get-WallpaperStartupArguments $LauncherPath }
         $shortcut.WorkingDirectory = Split-Path -Parent $LauncherPath
-        $shortcut.WindowStyle = 7
+        $shortcut.WindowStyle = if ($WithPreview) { 1 } else { 7 }
         $shortcut.Description = Get-WallpaperStartupDescription
         $shortcut.Save()
     } finally {
@@ -62,14 +88,14 @@ function Set-WallpaperStartup($StartupFolder, $LauncherPath, $PowerShellPath) {
     }
 }
 
-function Remove-WallpaperStartup($StartupFolder, $LauncherPath, $PowerShellPath) {
-    $status = Get-WallpaperStartupStatus $StartupFolder $LauncherPath $PowerShellPath
+function Remove-WallpaperStartup($StartupFolder, $LauncherPath, $PowerShellPath, $DesktopPath) {
+    $status = Get-WallpaperStartupStatus $StartupFolder $LauncherPath $PowerShellPath $DesktopPath
     if ($status.Owned) {
         Remove-Item -LiteralPath $status.EntryPath -Force
     }
 }
 
-function Get-WallpaperStartupStatus($StartupFolder, $LauncherPath, $PowerShellPath) {
+function Get-WallpaperStartupStatus($StartupFolder, $LauncherPath, $PowerShellPath, $DesktopPath) {
     $entryPath = Get-WallpaperStartupEntryPath $StartupFolder
     if (-not (Test-Path -LiteralPath $entryPath -PathType Leaf)) {
         return [pscustomobject]@{ Status = 'disabled'; EntryPath = $entryPath }
@@ -79,10 +105,14 @@ function Get-WallpaperStartupStatus($StartupFolder, $LauncherPath, $PowerShellPa
         $shortcut = $shell.CreateShortcut($entryPath)
         $expectedArguments = Get-WallpaperStartupArguments $LauncherPath
         $owned = Test-WallpaperStartupOwned $shortcut
-        $enabled = $owned -and $shortcut.TargetPath -ieq $PowerShellPath -and $shortcut.Arguments -eq $expectedArguments
+        $preview = $shortcut.TargetPath -ieq $DesktopPath -and
+            $shortcut.Arguments -ceq (Get-WallpaperDesktopArguments $LauncherPath) -and [IO.File]::Exists($DesktopPath)
+        $enabled = $owned -and ($preview -or
+            ($shortcut.TargetPath -ieq $PowerShellPath -and $shortcut.Arguments -eq $expectedArguments))
         return [pscustomobject]@{
             Status = if ($enabled) { 'enabled' } else { 'stale' }
             Owned = $owned
+            StartupPreview = $owned -and $preview
             EntryPath = $entryPath
             TargetPath = $shortcut.TargetPath
             Arguments = $shortcut.Arguments
@@ -99,14 +129,18 @@ function Get-WallpaperStartupStatus($StartupFolder, $LauncherPath, $PowerShellPa
 $startupActions = @($EnableStartup.IsPresent, $DisableStartup.IsPresent, $StartupStatus.IsPresent) |
     Where-Object { $_ }
 if (@($startupActions).Count -gt 1) { throw 'Choose only one Startup action.' }
+if ($WithStartupPreview -and -not $EnableStartup) { throw 'WithStartupPreview requires EnableStartup.' }
 if ($EnableStartup -or $DisableStartup -or $StartupStatus) {
     $startupFolder = [Environment]::GetFolderPath('Startup')
     if ([string]::IsNullOrWhiteSpace($startupFolder)) { throw 'The per-user Windows Startup folder was not found.' }
     $startupLauncher = (Resolve-Path -LiteralPath $PSCommandPath).Path
     $startupPowerShell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-    if ($EnableStartup) { Set-WallpaperStartup $startupFolder $startupLauncher $startupPowerShell }
-    if ($DisableStartup) { Remove-WallpaperStartup $startupFolder $startupLauncher $startupPowerShell }
-    Get-WallpaperStartupStatus $startupFolder $startupLauncher $startupPowerShell | ConvertTo-Json -Depth 3
+    $startupDesktop = Join-Path ([IO.Path]::GetFullPath($stateFolder)) 'CodexWallpaperDesktop.exe'
+    if ($EnableStartup) {
+        Set-WallpaperStartup $startupFolder $startupLauncher $startupPowerShell $startupDesktop -WithPreview:$WithStartupPreview
+    }
+    if ($DisableStartup) { Remove-WallpaperStartup $startupFolder $startupLauncher $startupPowerShell $startupDesktop }
+    Get-WallpaperStartupStatus $startupFolder $startupLauncher $startupPowerShell $startupDesktop | ConvertTo-Json -Depth 3
     exit 0
 }
 if ($Unattended -and -not $Launch) { throw 'Unattended can be used only with Launch.' }
@@ -751,7 +785,10 @@ namespace CodexWallpaperP0b {
     $showStartupPreview = $false
     if ($env:CODEX_WALLPAPER_DESKTOP_HANDSHAKE -ceq '1') {
         # The desktop process acknowledges the first painted wallpaper frame before native activation.
-        $loadingIcon = Join-Path $package.InstallLocation 'assets\Square44x44Logo.targetsize-80_altform-unplated.png'
+        $loadingIcon = Join-Path $package.InstallLocation 'assets\Square44x44Logo.targetsize-256_altform-unplated.png'
+        if (-not (Test-Path -LiteralPath $loadingIcon -PathType Leaf)) {
+            $loadingIcon = Join-Path $package.InstallLocation 'assets\Square44x44Logo.targetsize-80_altform-unplated.png'
+        }
         [Console]::WriteLine("CodexWallpaper:preview:$loadingIcon")
         $showStartupPreview = [Console]::ReadLine() -ceq 'shown'
     }
