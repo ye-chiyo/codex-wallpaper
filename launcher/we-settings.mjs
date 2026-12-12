@@ -1,5 +1,5 @@
 import { watch } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { readFile, realpath } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { enumerateProjects } from "./wallpaper-library.mjs";
 
@@ -136,8 +136,10 @@ export function engineSync(send) {
         void send(token, null);
       };
       try {
-        // Watch the directory so replacing config.json keeps working.
-        watch(library.installDir, { signal, persistent: false }, (_, name) => {
+        // Windows reports long paths even when Steam was found via an 8.3 alias.
+        const directory = await realpath(library.installDir);
+        if (signal.aborted) return;
+        watch(directory, { signal, persistent: false }, (_, name) => {
           if (name && name.toLowerCase() !== "config.json") return;
           clearTimeout(timer);
           timer = setTimeout(update, 250);
