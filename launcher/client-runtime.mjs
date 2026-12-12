@@ -1,4 +1,18 @@
 import { createHash } from "node:crypto";
+import {
+  installScrollFadeMarker,
+  scrollFadeCandidateSelector,
+  scrollFadeMarkerAttribute,
+  scrollFadeMarkerSlot,
+  scrollFadeOriginalSelector,
+} from "./scroll-fade-marker.mjs";
+
+const scrollFadeConfig = {
+  marked: scrollFadeCandidateSelector,
+  original: scrollFadeOriginalSelector,
+  slot: scrollFadeMarkerSlot,
+  attribute: scrollFadeMarkerAttribute,
+};
 
 function createRuntimeStyles(rootId, controlsId) {
   const surface = "var(--app-color-background-surface, rgb(24 24 28))";
@@ -14,21 +28,28 @@ function createRuntimeStyles(rootId, controlsId) {
   const topInset = "var(--codex-wallpaper-top-inset, 0px)";
   const topHeight = `calc(var(--app-shell-application-menu-height, 0px) + ${topInset})`;
   const scrollFade = "[aria-hidden='true'][class*='--app-shell-content-fade,']";
+  const paneFade =
+    "body [data-app-shell-main-pane] [data-app-shell-fade='true'][aria-hidden='true']";
   const workspace =
     "> [data-app-shell-workspace-row] > [data-app-shell-workspace]";
-  const workspaceFrame = `body [data-app-shell-frame]:has(${workspace} > [data-app-shell-surface-backing])`;
-  const chatLayout = "[data-app-shell-main-content-layout]";
+  const workspaceMarker = "[data-codex-wallpaper-workspace-frame]";
+  const workspaceFrame = `body [data-app-shell-frame]${workspaceMarker.repeat(3)}`;
+  const paddedPane =
+    "[class~='pt-(--app-shell-header-height)'] > [data-app-shell-main-pane]";
+  const chatLayout = `:is([data-app-shell-main-content-layout], ${paddedPane})`;
+  // The new-chat composer paints its body. Thread composers paint the root.
+  const homeComposerBody = "> [data-composer-body][data-composer-layout]";
+  const composerSurface = `body :is([data-composer-surface-variant]:not(:has(${homeComposerBody})), [data-composer-surface-variant] ${homeComposerBody})`;
   const rightFocus =
     "[data-app-shell-main-surface] [data-app-shell-focus-area='right-panel']";
   const paneViewport = "[data-app-shell-pane-content-viewport]";
-  const rightViewport = `${rightFocus} ${paneViewport}`;
   const rightBody = `${rightFocus}:has(${paneViewport})`;
-  const rightTitlebar = `${workspaceFrame}:has(${rightViewport}) [data-app-shell-titlebar]:has([data-app-shell-workspace-layout-toggle='right-panel'])`;
-  const splitTitlePaint = `html:has(${rightViewport}) #${rootId} [data-codex-wallpaper-layer]`;
+  const anchoredRight = `${rightFocus}[data-codex-wallpaper-right-content]`;
+  const rightTitlebar = `${workspaceFrame}:has(${anchoredRight}) [data-app-shell-titlebar]:has([data-app-shell-workspace-layout-toggle='right-panel'])`;
+  const splitTitlePaint = `html:has(${anchoredRight}) #${rootId} [data-codex-wallpaper-layer]`;
   const panelColor =
     "color-mix(in srgb, var(--codex-wallpaper-panel-base) 96%, transparent)";
-  const profileAccountRow = `body:has(button[aria-haspopup='menu'][aria-expanded='true']:is([aria-label='打开个人资料菜单'], [aria-label='Open profile menu']))
-        [role='menu'][data-radix-menu-content][data-state='open'] > :first-child > [role='presentation']:first-child
+  const profileAccountRow = `[data-codex-wallpaper-profile-menu][role='menu'][data-radix-menu-content][data-state='open'] > :first-child > [role='presentation']:first-child
         > [role='menuitem'][aria-disabled='true'][data-disabled]:only-child:has(> [data-menu-row-content] > [data-leading-icon-slot='menu'])`;
   return `
       #${rootId}, #${rootId} * { box-sizing: border-box; }
@@ -277,6 +298,10 @@ function createRuntimeStyles(rootId, controlsId) {
         --color-text-tertiary: var(--color-text-secondary);
       }
       ${menuFrame} { --codex-wallpaper-top-inset: var(--app-shell-titlebar-height, 0px); }
+      /* The padded layout starts at the menu edge and reserves its own header space. */
+      ${workspaceFrame}[data-app-shell-application-menu-bar='true']:has([data-app-shell-main-surface] > ${paddedPane}) {
+        --codex-wallpaper-top-inset: 0px;
+      }
       /* Paint the menu and the gap below it as one continuous surface. */
       ${menuFrame}::before {
         content: "";
@@ -294,6 +319,11 @@ function createRuntimeStyles(rootId, controlsId) {
       body [data-app-shell-trailing-sidebar] [role='tablist'] { background-color: transparent !important; box-shadow: inset 0 -1px 0 var(--codex-wallpaper-line); }
       body [data-app-shell-trailing-sidebar] file-tree-container { --trees-bg-override: transparent !important; background-color: transparent !important; }
       body [data-app-shell-page-surface] { background-color: transparent !important; backdrop-filter: none; }
+      /* The browser is mounted outside the workspace, in a separate stacking context. */
+      body:has(${rightFocus} [role='tabpanel']:not([inert], [aria-hidden='true']) [data-browser-sidebar-primary-focus-target])
+        > [data-embedded-frame-host-root]:has(> [data-browser-host-root] > [data-browser-sidebar-webview][data-app-shell-focus-area='right-panel']) {
+        z-index: 2;
+      }
       body [data-browser-sidebar-webview] { background-color: var(--app-color-background-surface-under, rgb(12, 12, 16)) !important; opacity: 1 !important; }
       body [data-browser-sidebar-webview] > webview { background-color: var(--app-color-background-surface-under, rgb(12, 12, 16)) !important; }
       body [data-app-shell-frame] { background-color: ${frame} !important; }
@@ -307,6 +337,7 @@ function createRuntimeStyles(rootId, controlsId) {
       }
       ${workspaceFrame} ${workspace} > [data-app-shell-left-panel-appearance] {
         background-color: ${surfaceColor("var(--codex-wallpaper-surface-base)", "left")} !important;
+        backdrop-filter: var(--codex-wallpaper-project-sidebar-blur);
       }
       ${workspaceFrame}[data-app-shell-application-menu-bar='true']::before {
         block-size: ${topHeight};
@@ -346,10 +377,10 @@ function createRuntimeStyles(rootId, controlsId) {
         background-color: ${canvas} !important;
         anchor-name: --codex-wallpaper-chat;
       }
-      ${workspaceFrame} :is(${rightBody}, [data-app-shell-trailing-sidebar]) {
+      ${workspaceFrame} :is(${rightBody}:not([data-codex-wallpaper-right-panel]), [data-app-shell-trailing-sidebar]) {
         background-color: ${right} !important;
       }
-      ${workspaceFrame} ${rightBody} { anchor-name: --codex-wallpaper-right-pane; }
+      ${workspaceFrame} ${anchoredRight} { anchor-name: --codex-wallpaper-right-pane; }
       ${workspaceFrame} :is(${rightBody}, [data-app-shell-trailing-sidebar]) [data-app-shell-tabs] {
         --app-shell-panel-background: transparent;
       }
@@ -362,9 +393,6 @@ function createRuntimeStyles(rootId, controlsId) {
         background-color: transparent !important;
       }
       ${workspaceFrame} ${rightBody} file-tree-container { --trees-bg-override: transparent !important; }
-      ${workspaceFrame} ${rightBody} :is([class~='bg-surface'][class*='--diffs-editor-selection-bg'], [data-testid='diff-preview-scroll'], [data-thread-find-target='review']:not([class~='electron:bg-surface'])) {
-        background-color: transparent !important;
-      }
       /* Resolve the settings route once before matching its descendant rules. */
       body [data-app-shell-feature-navigation='true']:has([data-settings-nav-scroll-container]) { --codex-wallpaper-native-settings: active; }
       @container style(--codex-wallpaper-native-settings: active) {
@@ -414,13 +442,15 @@ function createRuntimeStyles(rootId, controlsId) {
       body :is([data-app-shell-page-sidebar]:not([data-app-shell-frame]), [data-app-shell-trailing-sidebar], [data-app-shell-pane-content-viewport]) :where([class~='bg-surface'], [data-testid='diff-preview-scroll'], pre:not(.composer-diff-simple-line pre)) { background-color: var(--codex-wallpaper-raised) !important; }
       body [data-app-shell-main-surface] :where([data-testid='webmcp-tool-scroll'], [data-summary-panel-variant]) { border-radius: var(--codex-wallpaper-radius) !important; box-shadow: inset 0 0 0 1px var(--codex-wallpaper-line-strong), 0 12px 34px rgb(0 0 0 / .18) !important; }
       body [data-pip-obstacle='thread-footer-leading'] { background-color: var(--codex-wallpaper-raised) !important; }
-      body [data-composer-surface-variant] { background-color: var(--codex-wallpaper-raised) !important; border-radius: var(--codex-wallpaper-radius) !important; box-shadow: inset 0 0 0 1px var(--codex-wallpaper-line-strong), 0 12px 32px rgb(0 0 0 / .16) !important; }
-      body [data-composer-surface-variant]:hover { background-color: color-mix(in srgb, var(--app-color-text-foreground, rgb(245 245 250)) 4%, var(--codex-wallpaper-raised)) !important; }
-      body [data-composer-surface-variant]:focus-within { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--app-color-text-foreground, rgb(245 245 250)) 32%, transparent), 0 12px 32px rgb(0 0 0 / .16) !important; }
+      ${composerSurface} { background-color: var(--codex-wallpaper-raised) !important; border-radius: var(--codex-wallpaper-radius) !important; box-shadow: inset 0 0 0 1px var(--codex-wallpaper-line-strong), 0 12px 32px rgb(0 0 0 / .16) !important; }
+      ${composerSurface}:hover { background-color: color-mix(in srgb, var(--app-color-text-foreground, rgb(245 245 250)) 4%, var(--codex-wallpaper-raised)) !important; }
+      ${composerSurface}:focus-within { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--app-color-text-foreground, rgb(245 245 250)) 32%, transparent), 0 12px 32px rgb(0 0 0 / .16) !important; }
       body [data-app-shell-main-content-top-fade] > [aria-hidden='true'] { background-image: linear-gradient(${canvas}, transparent) !important; }
       /* Fade the scrolling content without painting over the wallpaper. */
-      body [data-app-shell-main-content-layout] ${scrollFade} { background-image: none !important; }
-      body [data-app-shell-main-content-layout] :has(> ${scrollFade}) [data-app-action-timeline-scroll] {
+      body [data-app-shell-main-content-layout] ${scrollFade},
+      ${paneFade} { background-image: none !important; }
+      ${paneFade} + [data-app-shell-focus-area='main'] [data-app-action-timeline-scroll],
+      ${scrollFadeConfig.marked} {
         mask-image: linear-gradient(transparent, black var(--app-shell-content-fade-height, 40px));
       }
       body [data-thread-scroll-footer] [class~='bg-surface']:not([data-composer-surface-variant], [data-composer-surface-variant] *, [data-pip-obstacle='thread-footer-leading'], [data-pip-obstacle='thread-footer-leading'] *) { background-color: transparent !important; }
@@ -432,13 +462,21 @@ function createRuntimeStyles(rootId, controlsId) {
         --diffs-bg-deletion: color-mix(in srgb, var(--color-codex-diff-deleted, transparent) 24%, transparent) !important;
       }
       body [data-app-shell-trailing-sidebar] [data-testid='diff-preview-scroll'] .composer-diff-simple-line { background-color: color-mix(in srgb, var(--app-color-background-surface-under, rgb(12 12 16)) 78%, transparent) !important; border-radius: var(--codex-wallpaper-radius-sm); }
-      html:has(> #${rootId}) body [data-app-shell-main-surface] aside[data-app-shell-focus-area='right-panel']:has([role='tabpanel']) {
-        background-color: color-mix(in srgb, var(--app-color-background-surface, rgb(24 24 28)) 86%, transparent) !important;
-        backdrop-filter: var(--codex-wallpaper-right-blur);
+      body [data-app-shell-frame] [data-app-shell-main-surface] [data-app-shell-focus-area='right-panel'][data-codex-wallpaper-right-content] :is([class~='bg-surface'][class*='--diffs-editor-selection-bg'], [data-testid='diff-preview-scroll'], [data-thread-find-target='review']:not([class~='electron:bg-surface'])) {
+        background-color: transparent !important;
+      }
+      body [data-app-shell-main-surface] aside[data-app-shell-focus-area='right-panel'][data-codex-wallpaper-right-panel] {
+        background-color: ${right} !important;
         box-shadow: inset 1px 0 0 var(--codex-wallpaper-line);
+        /* The anchored wallpaper layer already blurs the pane and titlebar. */
+        &:not([data-codex-wallpaper-right-content]) { backdrop-filter: var(--codex-wallpaper-right-blur); }
+        & [data-app-shell-tabs] { --app-shell-panel-background: transparent; }
+        & [data-app-shell-tabs] [data-new-tab-scroll-root] { background-color: transparent !important; }
         & [role='tablist'] { background-color: transparent !important; box-shadow: inset 0 -1px 0 var(--codex-wallpaper-line); }
-        & :where([class~='electron:bg-surface']) { background-color: var(--codex-wallpaper-raised) !important; }
-        & :where(file-tree-container, [data-testid='diff-preview-scroll']:not([class~='electron:bg-surface'])) {
+        & :where([class~='electron:bg-surface']:not([class~='electron:elevation-prominent'], [data-browser-sidebar-webview], [data-browser-sidebar-webview] *)) {
+          background-color: transparent !important;
+        }
+        & :where(file-tree-container) {
           --trees-bg-override: transparent !important;
           background-color: transparent !important;
         }
@@ -475,7 +513,11 @@ export function candidateIdentity() {
       .update(String(value).replace(/\r\n/g, "\n"))
       .digest("hex");
   return {
-    runtimeHash: hash(createCodexWallpaperRuntime.toString()),
+    runtimeHash: hash(
+      createCodexWallpaperRuntime.toString() +
+        installScrollFadeMarker.toString() +
+        JSON.stringify(scrollFadeConfig)
+    ),
     styleHash: hash(
       createRuntimeStyles("codex-wallpaper-p1", "codex-wallpaper-p1-controls")
     ),
@@ -494,7 +536,7 @@ export function runtimeSource(
   );
   return `(${createCodexWallpaperRuntime.toString()})(${JSON.stringify(
     payload
-  )}, ${JSON.stringify(css)}, ${JSON.stringify(candidateIdentity())}, ${JSON.stringify(hostReady)}, ${JSON.stringify(waitForMainInterface)}, ${JSON.stringify(desktopStartup)})`;
+  )}, ${JSON.stringify(css)}, ${JSON.stringify(candidateIdentity())}, ${JSON.stringify(hostReady)}, ${JSON.stringify(waitForMainInterface)}, ${JSON.stringify(desktopStartup)}, ${installScrollFadeMarker.toString()}, ${JSON.stringify(scrollFadeConfig)})`;
 }
 
 function createCodexWallpaperRuntime(
@@ -503,7 +545,9 @@ function createCodexWallpaperRuntime(
   identity,
   initialHostReady = false,
   waitForMainInterface = false,
-  desktopStartup = false
+  desktopStartup = false,
+  installScrollFadeMarker,
+  scrollFadeConfig
 ) {
   const rootId = "codex-wallpaper-p1";
   const controlsId = "codex-wallpaper-p1-controls";
@@ -517,6 +561,7 @@ function createCodexWallpaperRuntime(
   };
   const settingsPanelOverlayOpacity = 0;
   let interfaceRules = [];
+  let scrollFadeMarker;
 
   const defaults = {
     enabled: true,
@@ -728,7 +773,8 @@ function createCodexWallpaperRuntime(
   let rotationImportsLoading = false;
   let root = null;
   let removeUsageMenuInteraction;
-  let removeRightFileTreeClipping;
+  let removeProfileMenuMarker;
+  let removeRightPanelAdapters;
   let panel = null;
   let panelReturnFocus = null;
   let layer = null;
@@ -969,12 +1015,17 @@ function createCodexWallpaperRuntime(
   }
 
   function findEntry(active) {
-    const entry = libraryEntries().find(
-      (item) => item.kind === active.kind && item.id === active.id
-    );
-    return entry
-      ? { ...entry, ...(runtimeAssets.get(entryKey(entry)) || {}) }
-      : null;
+    const items =
+      active.kind === "imported"
+        ? imported
+        : active.kind === "workshop"
+          ? sourcePayload.library
+          : null;
+    const item = items?.find((candidate) => candidate.id === active.id);
+    if (!item) return null;
+    const entry =
+      active.kind === "imported" ? importedEntry(item) : workshopEntry(item);
+    return { ...entry, ...runtimeAssets.get(entryKey(entry)) };
   }
 
   function entryKey(entry) {
@@ -1064,30 +1115,28 @@ function createCodexWallpaperRuntime(
       syncCardState(config.active);
     }
     syncCurrentWallpaper();
-    if (desktopStartup) {
-      committedSelection = JSON.stringify(config.active);
-      requestAnimationFrame(() =>
-        requestAnimationFrame(() => {
-          if (
-            media !== next ||
-            !config.enabled ||
-            committedSelection !== JSON.stringify(config.active)
-          )
-            return;
-          presentedMedia = next;
-          startupFrameAt = Date.now();
-          settleStartupPresentation();
-          setTimeout(() => {
-            if (
-              config.enabled &&
-              media === next &&
-              !runtimeEvents.signal.aborted
-            )
-              publishStartupPreview();
-          }, 0);
-        })
-      );
+    if (!desktopStartup) {
+      settleStartupPresentation();
+      return;
     }
+    committedSelection = JSON.stringify(config.active);
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        if (
+          media !== next ||
+          !config.enabled ||
+          committedSelection !== JSON.stringify(config.active)
+        )
+          return;
+        presentedMedia = next;
+        startupFrameAt = Date.now();
+        settleStartupPresentation();
+        setTimeout(() => {
+          if (config.enabled && media === next && !runtimeEvents.signal.aborted)
+            publishStartupPreview();
+        }, 0);
+      })
+    );
   }
 
   function makeStartupPoster(picture) {
@@ -1706,35 +1755,40 @@ function createCodexWallpaperRuntime(
     return `${entry.type} · 不可播放`;
   }
 
-  function updateCardState(card) {
-    const key = {
+  function cardKey(card) {
+    return {
       kind: card.dataset.entryKind,
       id: card.dataset.entryId,
     };
+  }
+
+  function updateCardState(card) {
+    const key = cardKey(card);
+    updateMembership(card, isFavorite(key), inPlaylist(key));
     const selected =
       config.active.kind === key.kind && config.active.id === key.id;
-    const favorite = isFavorite(key);
-    const queued = inPlaylist(key);
     card.dataset.selected = String(selected);
     const use = card.querySelector("[data-entry-action='use']");
-    const favoriteButton = card.querySelector("[data-entry-action='favorite']");
-    const queueButton = card.querySelector("[data-entry-action='queue']");
     const current = card.querySelector(".card-current");
     const status = card.querySelector("[data-card-status]");
     if (use) use.setAttribute("aria-pressed", String(selected));
     if (current) current.hidden = !selected;
-    if (favoriteButton) {
-      favoriteButton.setAttribute("aria-pressed", String(favorite));
+    if (status) {
+      const entry = findEntry(key);
+      if (entry) setControlText(status, entryStatusText(entry));
     }
+  }
+
+  function updateMembership(card, favorite, queued) {
+    const favoriteButton = card.querySelector("[data-entry-action='favorite']");
+    const queueButton = card.querySelector("[data-entry-action='queue']");
+    if (favoriteButton)
+      favoriteButton.setAttribute("aria-pressed", String(favorite));
     if (queueButton) {
       const label = queued ? "移除轮播" : "加入轮播";
       setControlText(queueButton.querySelector("span"), label);
       queueButton.title = label;
       queueButton.setAttribute("aria-pressed", String(queued));
-    }
-    if (status) {
-      const entry = findEntry(key);
-      if (entry) setControlText(status, entryStatusText(entry));
     }
   }
 
@@ -1819,8 +1873,12 @@ function createCodexWallpaperRuntime(
     for (const key of change.appearance) applyVisualSettings(key);
     applyPlaybackSettings(change);
     if (change.favorites || change.playlist) {
-      for (const item of panel?.querySelectorAll(".card") || [])
-        updateCardState(item);
+      const favorites = new Set(config.favorites.map(entryKey));
+      const playlist = new Set(config.playlist.map(entryKey));
+      for (const item of panel?.querySelectorAll(".card") || []) {
+        const key = entryKey(cardKey(item));
+        updateMembership(item, favorites.has(key), playlist.has(key));
+      }
       if (change.favorites) applyLibraryFilters();
     }
     if (change.playlist) syncPlaylistSummary();
@@ -2328,11 +2386,14 @@ function createCodexWallpaperRuntime(
   }
 
   function playlistEntries() {
-    const all = libraryEntries();
+    if (!config.playlist.length) return [];
+    const all = new Map();
+    for (const entry of libraryEntries()) {
+      const key = entryKey(entry);
+      if (!all.has(key)) all.set(key, entry);
+    }
     return config.playlist
-      .map((key) =>
-        all.find((entry) => entry.kind === key.kind && entry.id === key.id)
-      )
+      .map((key) => all.get(entryKey(key)))
       .filter(
         (entry) =>
           entry &&
@@ -3364,6 +3425,91 @@ function createCodexWallpaperRuntime(
     });
   }
 
+  function bindProfileMenuMarker() {
+    const marker = "data-codex-wallpaper-profile-menu";
+    const triggerSelector =
+      "button[aria-haspopup='menu']:is([aria-label='打开个人资料菜单'], [aria-label='Open profile menu'])";
+    const menuSelector =
+      "[role='menu'][data-radix-menu-content][data-state='open']";
+    let activeTrigger;
+    let markedMenu;
+    const events = new AbortController();
+    const openMenuChanges = new MutationObserver(sync);
+    const expansionChanges = new MutationObserver((records) => {
+      if (
+        records.some(
+          ({ target }) =>
+            target === activeTrigger || target.matches(triggerSelector)
+        )
+      )
+        sync();
+    });
+
+    function sync() {
+      const triggers = document.querySelectorAll(triggerSelector);
+      const trigger = triggers.length === 1 ? triggers[0] : null;
+      const expanded = trigger?.getAttribute("aria-expanded") === "true";
+      const nextTrigger = expanded ? trigger : null;
+      if (nextTrigger !== activeTrigger) {
+        activeTrigger = nextTrigger;
+        openMenuChanges.disconnect();
+        if (activeTrigger) {
+          openMenuChanges.observe(document.body, {
+            childList: true,
+            subtree: true,
+            attributes: true,
+            attributeFilter: [
+              "aria-controls",
+              "aria-label",
+              "aria-labelledby",
+              "data-state",
+              "id",
+            ],
+          });
+        }
+      }
+      const menuId = activeTrigger?.getAttribute("aria-controls");
+      const menu = menuId ? document.getElementById(menuId) : null;
+      const nextMenu =
+        menu?.matches(menuSelector) &&
+        activeTrigger.id &&
+        menu
+          .getAttribute("aria-labelledby")
+          ?.split(/\s+/)
+          .includes(activeTrigger.id)
+          ? menu
+          : null;
+      if (nextMenu === markedMenu) return;
+      markedMenu?.removeAttribute(marker);
+      nextMenu?.setAttribute(marker, "");
+      markedMenu = nextMenu;
+    }
+
+    expansionChanges.observe(document.body, {
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["aria-expanded"],
+    });
+    document.addEventListener(
+      "focusin",
+      (event) => {
+        if (
+          event.target instanceof Element &&
+          event.target.closest(menuSelector)
+        )
+          sync();
+      },
+      { capture: true, signal: events.signal }
+    );
+    sync();
+    return () => {
+      events.abort();
+      openMenuChanges.disconnect();
+      expansionChanges.disconnect();
+      markedMenu?.removeAttribute(marker);
+    };
+  }
+
   function bindUsageMenuInteraction() {
     const events = new AbortController();
     const marker = "data-codex-wallpaper-usage-action";
@@ -3530,12 +3676,64 @@ function createCodexWallpaperRuntime(
     };
   }
 
-  function bindRightFileTreeClipping() {
-    const selector =
-      "[data-app-shell-frame] [data-app-shell-main-surface] [data-app-shell-focus-area='right-panel'] [data-app-shell-pane-content-viewport] file-tree-container";
+  function bindRightPanelAdapters() {
+    const marker = "data-codex-wallpaper-right-panel";
+    const contentMarker = "data-codex-wallpaper-right-content";
+    const workspaceMarker = "data-codex-wallpaper-workspace-frame";
+    const frameSelector = "[data-app-shell-frame]";
+    const backingSelector =
+      ":scope > [data-app-shell-workspace-row] > [data-app-shell-workspace] > [data-app-shell-surface-backing]";
+    const panelSelector =
+      "body [data-app-shell-main-surface] aside[data-app-shell-focus-area='right-panel']";
+    const contentSelector =
+      "body [data-app-shell-frame] [data-app-shell-main-surface] [data-app-shell-focus-area='right-panel']";
+    const paneViewport = "[data-app-shell-pane-content-viewport]";
+    const tabpanel = '[role="tabpanel"]';
+    const treeSelector = `${contentSelector} ${paneViewport} file-tree-container`;
     const attached = new Map();
+    let markedFrames = new Set();
+    let frame = null;
+
+    function syncWorkspaceFrames() {
+      const backedFrames = new Set(
+        Array.from(document.body.querySelectorAll(frameSelector)).filter(
+          (workspaceFrame) => workspaceFrame.querySelector(backingSelector)
+        )
+      );
+      for (const workspaceFrame of markedFrames)
+        if (!backedFrames.has(workspaceFrame))
+          workspaceFrame.removeAttribute(workspaceMarker);
+      for (const workspaceFrame of backedFrames)
+        if (!workspaceFrame.hasAttribute(workspaceMarker))
+          workspaceFrame.setAttribute(workspaceMarker, "");
+      markedFrames = backedFrames;
+    }
+
+    function syncMarkers() {
+      syncWorkspaceFrames();
+      const panels = new Set(document.querySelectorAll(panelSelector));
+      for (const panel of document.querySelectorAll(`[${marker}]`))
+        if (!panels.has(panel) || !panel.querySelector(tabpanel))
+          panel.removeAttribute(marker);
+      for (const panel of panels)
+        if (panel.querySelector(tabpanel)) panel.setAttribute(marker, "");
+        else panel.removeAttribute(marker);
+      const contentPanels = new Set(
+        Array.from(document.querySelectorAll(contentSelector)).filter(
+          (panel) =>
+            panel.querySelector(paneViewport) &&
+            panel.closest(frameSelector)?.querySelector(backingSelector)
+        )
+      );
+      for (const panel of document.querySelectorAll(`[${contentMarker}]`))
+        if (!contentPanels.has(panel)) panel.removeAttribute(contentMarker);
+      for (const panel of contentPanels) panel.setAttribute(contentMarker, "");
+    }
+
     function sync() {
-      const trees = new Set(document.querySelectorAll(selector));
+      frame = null;
+      syncMarkers();
+      const trees = new Set(document.querySelectorAll(treeSelector));
       for (const [tree, cleanup] of attached) {
         if (trees.has(tree)) continue;
         cleanup();
@@ -3548,33 +3746,81 @@ function createCodexWallpaperRuntime(
       }
     }
 
-    const containsTree = (node) =>
+    function schedule() {
+      if (frame === null) frame = requestAnimationFrame(sync);
+    }
+
+    const touchesPanel = (node) =>
       node.nodeType === Node.ELEMENT_NODE &&
-      (node.matches("file-tree-container") ||
-        node.querySelector("file-tree-container"));
+      (node.matches(
+        `${panelSelector}, ${contentSelector}, ${paneViewport}, ${tabpanel}, file-tree-container, [data-app-shell-workspace-row], [data-app-shell-workspace], [data-app-shell-surface-backing]`
+      ) ||
+        node.querySelector(
+          `${panelSelector}, ${contentSelector}, ${paneViewport}, ${tabpanel}, file-tree-container, [data-app-shell-workspace-row], [data-app-shell-workspace], [data-app-shell-surface-backing]`
+        ));
     const observer = new MutationObserver((records) => {
       if (
-        records.some(
-          ({ addedNodes, removedNodes }) =>
-            Array.from(addedNodes).some(containsTree) ||
-            Array.from(removedNodes).some(containsTree)
-        )
+        records.some(({ addedNodes, removedNodes, target, attributeName }) => {
+          if (
+            Array.from(addedNodes).some(touchesPanel) ||
+            Array.from(removedNodes).some(touchesPanel)
+          )
+            return true;
+          if (!attributeName) return false;
+          if (attributeName === "data-app-shell-frame") return true;
+          return attributeName === "role"
+            ? Boolean(
+                target.closest?.(
+                  `${panelSelector}, [${marker}], [${contentMarker}]`
+                )
+              )
+            : Boolean(
+                target.closest?.(
+                  `[data-app-shell-frame], [${marker}], [${contentMarker}]`
+                )
+              );
+        })
       )
-        sync();
+        schedule();
     });
-    observer.observe(document.body, { childList: true, subtree: true });
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: [
+        "role",
+        "data-app-shell-focus-area",
+        "data-app-shell-pane-content-viewport",
+        "data-app-shell-workspace-row",
+        "data-app-shell-workspace",
+        "data-app-shell-surface-backing",
+        "data-app-shell-frame",
+      ],
+    });
     sync();
     return () => {
       observer.disconnect();
+      if (frame !== null) cancelAnimationFrame(frame);
       for (const cleanup of attached.values()) cleanup();
+      for (const workspaceFrame of markedFrames)
+        workspaceFrame.removeAttribute(workspaceMarker);
+      for (const panel of document.querySelectorAll(`[${marker}]`))
+        panel.removeAttribute(marker);
+      for (const panel of document.querySelectorAll(`[${contentMarker}]`))
+        panel.removeAttribute(contentMarker);
     };
   }
 
   function removeAdapterNodes() {
+    panelModalObserver.disconnect();
+    scrollFadeMarker?.stop();
+    scrollFadeMarker = undefined;
+    removeProfileMenuMarker?.();
+    removeProfileMenuMarker = undefined;
     removeUsageMenuInteraction?.();
     removeUsageMenuInteraction = undefined;
-    removeRightFileTreeClipping?.();
-    removeRightFileTreeClipping = undefined;
+    removeRightPanelAdapters?.();
+    removeRightPanelAdapters = undefined;
     interfaceRules = [];
     document.documentElement.style.removeProperty("--codex-wallpaper-line");
     document.documentElement.style.removeProperty(
@@ -3860,6 +4106,23 @@ function createCodexWallpaperRuntime(
     return false;
   }
 
+  function hasNativeModal() {
+    const selector =
+      "dialog:modal, " +
+      ":is([role='dialog'], [role='alertdialog']):is([aria-modal='true'], .settings-dialog:has([data-settings-nav-scroll-container]))" +
+      ":not([aria-modal='false'], [aria-hidden='true'], [data-state='closed'])";
+    return Array.from(document.body.querySelectorAll(selector)).some((dialog) =>
+      dialog.checkVisibility({ visibilityProperty: true })
+    );
+  }
+
+  const panelModalObserver = new MutationObserver(() => {
+    if (!hasNativeModal()) return;
+    // The native dialog owns focus, including during its opening animation.
+    panelReturnFocus = null;
+    closePanel();
+  });
+
   function restorePanelFocus() {
     if (
       panel?.contains(document.activeElement) &&
@@ -3870,6 +4133,7 @@ function createCodexWallpaperRuntime(
   }
 
   function closePanel() {
+    panelModalObserver.disconnect();
     flushConfigSave();
     restorePanelFocus();
     panel.classList.remove("open");
@@ -3887,6 +4151,19 @@ function createCodexWallpaperRuntime(
     const opened = panel;
     panelReturnFocus = document.activeElement;
     opened.classList.add("open");
+    panelModalObserver.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: [
+        "role",
+        "aria-modal",
+        "aria-hidden",
+        "data-state",
+        "hidden",
+        "open",
+      ],
+    });
     opened.focus({ preventScroll: true });
     syncCurrentWallpaper();
     if (!opened.querySelector(".wallpaper-list .card")) {
@@ -4218,7 +4495,20 @@ function createCodexWallpaperRuntime(
     removeAdapterNodes();
     const style = document.createElement("style");
     style.id = styleId;
-    style.textContent = runtimeCss;
+    try {
+      installScrollFadeMarker(
+        scrollFadeConfig.slot,
+        scrollFadeConfig.attribute
+      );
+      scrollFadeMarker = globalThis[scrollFadeConfig.slot];
+      style.textContent = runtimeCss;
+    } catch {
+      globalThis[scrollFadeConfig.slot]?.stop();
+      style.textContent = runtimeCss.replace(
+        scrollFadeConfig.marked,
+        scrollFadeConfig.original
+      );
+    }
     root = document.createElement("div");
     root.id = rootId;
     const controls = document.createElement("div");
@@ -4237,8 +4527,9 @@ function createCodexWallpaperRuntime(
     bindInterfaceAppearance(style.sheet.cssRules);
     applyInterfaceAppearance();
     applyInterfaceBorders();
+    removeProfileMenuMarker = bindProfileMenuMarker();
     removeUsageMenuInteraction = bindUsageMenuInteraction();
-    removeRightFileTreeClipping = bindRightFileTreeClipping();
+    removeRightPanelAdapters = bindRightPanelAdapters();
   }
 
   function watchMainInterface() {
@@ -4367,13 +4658,14 @@ function createCodexWallpaperRuntime(
 
   function startupPresentation() {
     if (!config.enabled) return "disabled";
-    return mainInterfaceShown &&
-      presentedMedia &&
-      media === presentedMedia &&
-      committedSelection === JSON.stringify(config.active) &&
-      document.visibilityState === "visible"
-      ? "visible"
-      : "waiting";
+    if (!mainInterfaceShown || document.visibilityState !== "visible")
+      return "waiting";
+    const current = desktopStartup
+      ? presentedMedia &&
+        media === presentedMedia &&
+        committedSelection === JSON.stringify(config.active)
+      : media && mediaSelection === entryKey(config.active);
+    return current ? "visible" : "waiting";
   }
 
   function startupPresentationTiming(status) {
@@ -4471,6 +4763,7 @@ function createCodexWallpaperRuntime(
         return;
       const settings = event.code === "KeyS" && panel?.isConnected;
       if (!settings && event.code !== "KeyW") return;
+      if (settings && hasNativeModal()) return;
       event.preventDefault();
       event.stopPropagation();
       if (event.repeat) return;

@@ -832,6 +832,32 @@ test(
 );
 
 test(
+  "startup replaces an existing stale runtime before reattaching the host",
+  { timeout: 8000 },
+  async (t) => {
+    const current = candidateIdentity();
+    const stale = {
+      runtimeHash: "0".repeat(64),
+      styleHash: "1".repeat(64),
+    };
+    let replaced = false;
+    const cdp = await startExactCdpFixture(t, (expression) => {
+      if (expression.includes("await existing.discardStartup()")) {
+        replaced = true;
+        return { state: "enabled", hostReady: true, identity: current };
+      }
+      return { state: "enabled", hostReady: true, identity: stale };
+    });
+    const receipt = await runStartupHandoff(t, cdp);
+    assert.equal(receipt.Outcome, "wallpaper-ready");
+    assert.equal(receipt.HostReady, true);
+    assert.equal(replaced, true);
+    assert.equal(cdp.hostConnections, 1);
+    assert.deepEqual(receipt.Wallpaper.identity, current);
+  }
+);
+
+test(
   "compatibility probe fails closed when the current Codex interface never appears",
   { timeout: 8000 },
   async (t) => {
@@ -1483,6 +1509,19 @@ test("browser startup uses the bound host during first recovery and discards a f
   );
 });
 
+test("a regular runtime reports wallpaper presentation without desktop startup", async (t) => {
+  const { port, options } = await startRuntimeFixture(t, { library: [] });
+  await applyStaticBackground(port, options);
+  const status = await evaluateInPage(
+    port,
+    `new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() =>
+      resolve(globalThis.__codexWallpaperApi.startupPresentation())
+    )))`,
+    options
+  );
+  assert.equal(status, "visible");
+});
+
 test("dedicated startup reveals wallpaper and controls after the active Codex interface paints", async (t) => {
   const html = await startHtmlFixture(`<!doctype html><html><body>
     <div id="splash">Loading</div>
@@ -1698,6 +1737,52 @@ test("dedicated startup reveals wallpaper and controls after the active Codex in
     ),
     [1, 1, 2]
   );
+});
+
+test("padded main pane starts below a single menu and titlebar tint", async (t) => {
+  const { port, options } = await startRuntimeFixture(
+    t,
+    { version: 1, library: [] },
+    await startChromeFixture()
+  );
+  await evaluateInPage(
+    port,
+    `(() => {
+    const frame = document.querySelector("[data-app-shell-frame]");
+    frame.dataset.appShellApplicationMenuBar = "true";
+    frame.style.setProperty("--app-shell-application-menu-height", "36px");
+    frame.style.setProperty("--app-shell-titlebar-height", "8px");
+    const workspace = frame.querySelector("[data-app-shell-workspace]");
+    const row = document.createElement("div");
+    row.dataset.appShellWorkspaceRow = "";
+    workspace.before(row);
+    row.append(workspace);
+    workspace.querySelector("main").innerHTML =
+      '<div class="pt-(--app-shell-header-height)" style="padding-top:46px"><div data-app-shell-main-pane>' +
+      '<div data-app-shell-fade="true" aria-hidden="true" style="background-image:linear-gradient(black,transparent)"></div>' +
+      '<div data-app-shell-focus-area="main"><div data-app-action-timeline-scroll></div></div></div></div>';
+  })()`,
+    options
+  );
+  await applyStaticBackground(port, options);
+  const paint = await evaluateInPage(
+    port,
+    `(() => {
+    const frame = document.querySelector("[data-app-shell-frame]");
+    const color = selector => getComputedStyle(frame.querySelector(selector)).backgroundColor;
+    return [getComputedStyle(frame, "::before").height, color("main"),
+      color("[data-app-shell-main-pane]"), color("[data-app-shell-titlebar]"),
+      getComputedStyle(frame.querySelector("[data-app-shell-fade]")).backgroundImage,
+      getComputedStyle(frame.querySelector("[data-app-action-timeline-scroll]")).maskImage];
+  })()`,
+    options
+  );
+  assert.equal(paint[0], "36px");
+  assert.equal(paint[1], "rgba(0, 0, 0, 0)");
+  assert.notEqual(paint[2], paint[1]);
+  assert.notEqual(paint[3], paint[1]);
+  assert.equal(paint[4], "none");
+  assert.match(paint[5], /^linear-gradient/);
 });
 
 test("window chrome keeps wallpaper sharp and native titlebar interactive", async (t) => {
@@ -6074,6 +6159,12 @@ test("appearance controls update wallpaper and surface layers without reloading 
       setRange("interfaceBlur", "8");
       const projectSidebar = document.querySelector("[data-slate-sidebar-content]");
       const projectBlurBefore = getComputedStyle(projectSidebar).backdropFilter;
+      const leftPanel = dockedRow.querySelector("[data-app-shell-left-panel-appearance]");
+      const leftBlurBefore = getComputedStyle(leftPanel).backdropFilter;
+      setRange("projectSidebarBlur", "14");
+      const leftBlur = getComputedStyle(leftPanel).backdropFilter;
+      setRange("projectSidebarBlur", "0");
+      const leftBlurReset = getComputedStyle(leftPanel).backdropFilter;
       setRange("projectSidebarBlur", "14");
       const projectBlur = getComputedStyle(projectSidebar).backdropFilter;
       const railBlur = getComputedStyle(document.querySelector("[data-app-navigation-rail]")).backdropFilter;
@@ -6231,6 +6322,7 @@ test("appearance controls update wallpaper and surface layers without reloading 
         rightBlurMatchesLayout,
         syncedBlur: blurState(),
         projectBlurBefore,
+        leftPanelBlur: [leftBlurBefore, leftBlur, leftBlurReset],
         projectBlur,
         railBlur,
         previewKeepsRootStyle,
@@ -6309,6 +6401,7 @@ test("appearance controls update wallpaper and surface layers without reloading 
     rightBlurMatchesLayout: true,
     syncedBlur: ["blur(4px)", "blur(16px)", "blur(20px)", "none"],
     projectBlurBefore: "none",
+    leftPanelBlur: ["none", "blur(14px)", "none"],
     projectBlur: "blur(14px)",
     railBlur: "blur(14px)",
     previewKeepsRootStyle: true,
@@ -7403,11 +7496,149 @@ test("settings presets import export migration and scoped resets form a complete
   });
 });
 
+test("the new chat and thread composers both paint a single wallpaper surface", async (t) => {
+  const fixture = await startHtmlFixture(`<!doctype html>
+    <style>
+      :root { --app-color-background-surface-under: rgb(20, 20, 20); }
+      [data-composer-surface-variant] { --composer-layout-surface-fill: rgb(54, 54, 54); }
+      .native-composer-surface {
+        background-color: var(--composer-layout-surface-fill);
+        border-radius: 20px;
+        box-shadow: 0 0 0 1px rgb(96, 96, 96);
+      }
+      [data-responsive-home-utility-bar] { background-color: rgb(38, 38, 38); }
+    </style>
+    <main data-app-shell-main-surface>
+      <div id="home" data-composer-surface-variant="default">
+        <div data-responsive-home-utility-bar>New chat workspace</div>
+        <div id="home-body" class="native-composer-surface" data-composer-body data-composer-layout="multiline">
+          <textarea>First message draft</textarea>
+        </div>
+      </div>
+      <div id="thread" class="native-composer-surface" data-composer-surface-variant="default" data-composer-layout="multiline">
+        <div id="thread-body" data-composer-body><textarea></textarea></div>
+      </div>
+    </main>`);
+  const { port, options } = await startRuntimeFixture(
+    t,
+    { library: [] },
+    fixture
+  );
+  const read = (selector) =>
+    evaluateInPage(
+      port,
+      `(() => {
+        const { backgroundColor, boxShadow, borderRadius } = getComputedStyle(document.querySelector(${JSON.stringify(selector)}));
+        return { backgroundColor, boxShadow, borderRadius };
+      })()`,
+      options
+    );
+  const nativeHome = await read("#home");
+  const nativeBody = await read("#home-body");
+  const nativeToolbar = await read("[data-responsive-home-utility-bar]");
+  assert.equal(nativeBody.backgroundColor, "rgb(54, 54, 54)");
+  await applyStaticBackground(port, options);
+
+  const adaptedBody = await read("#home-body");
+  assert.notEqual(adaptedBody.backgroundColor, nativeBody.backgroundColor);
+  assert.deepEqual(adaptedBody, await read("#thread"));
+  assert.deepEqual(await read("#home"), nativeHome);
+  assert.deepEqual(await read("#thread-body"), nativeHome);
+  assert.deepEqual(
+    await read("[data-responsive-home-utility-bar]"),
+    nativeToolbar
+  );
+
+  await evaluateInPage(
+    port,
+    'document.querySelector("#home textarea").focus()',
+    options
+  );
+  const focusedHome = await read("#home-body");
+  assert.notEqual(focusedHome.boxShadow, adaptedBody.boxShadow);
+  await evaluateInPage(
+    port,
+    'document.querySelector("#thread textarea").focus()',
+    options
+  );
+  assert.deepEqual(await read("#thread"), focusedHome);
+
+  await evaluateInPage(
+    port,
+    "globalThis.__codexWallpaperApi.disable(false)",
+    options
+  );
+  assert.deepEqual(await read("#home"), nativeHome);
+  assert.deepEqual(await read("#home-body"), nativeBody);
+  assert.deepEqual(await read("#thread"), nativeBody);
+});
+
+test("wallpaper preserves the timeline fade across host changes, disable, and observer setup failure", async (t) => {
+  const html = `<!doctype html>
+    <main data-app-shell-main-content-layout>
+      <div id="wrapper"><i id="fade" aria-hidden="true" class="[--app-shell-content-fade,]"></i>
+        <div id="timeline" data-app-action-timeline-scroll></div></div>
+      <div><div><i aria-hidden="true" class="[--app-shell-content-fade,]"></i></div>
+        <div id="outside" data-app-action-timeline-scroll></div></div>
+    </main>`;
+  const { port, options } = await startRuntimeFixture(
+    t,
+    { library: [] },
+    await startHtmlFixture(html)
+  );
+  await applyStaticBackground(port, options);
+  const states = await evaluateInPage(
+    port,
+    `(async () => {
+    const api = globalThis.__codexWallpaperApi;
+    const fade = document.querySelector('#fade');
+    const timeline = document.querySelector('#timeline');
+    const snapshot = () => ({
+      mask: getComputedStyle(timeline).maskImage,
+      unrelated: getComputedStyle(document.querySelector('#outside')).maskImage,
+      marked: timeline.parentElement.hasAttribute('data-codex-wallpaper-scroll-fade'),
+    });
+    const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+    const initial = snapshot();
+    fade.setAttribute('aria-hidden', 'false');
+    await frame();
+    const unqualified = snapshot();
+    fade.setAttribute('aria-hidden', 'true');
+    await frame();
+    const remasked = snapshot();
+    await api.disable(false);
+    const disabled = snapshot();
+    const observe = MutationObserver.prototype.observe;
+    MutationObserver.prototype.observe = function (target, options) {
+      if (options.attributeFilter?.includes('data-app-shell-main-content-layout'))
+        throw new Error('fixture: observer unavailable');
+      return observe.call(this, target, options);
+    };
+    try {
+      await api.enable(false);
+      return { initial, unqualified, remasked, disabled, fallback: snapshot() };
+    } finally {
+      MutationObserver.prototype.observe = observe;
+    }
+  })()`,
+    options
+  );
+  const plain = { mask: "none", unrelated: "none", marked: false };
+  const mask = "linear-gradient(rgba(0, 0, 0, 0), rgb(0, 0, 0) 40px)";
+  assert.deepEqual(states, {
+    initial: { ...plain, mask, marked: true },
+    unqualified: plain,
+    remasked: { ...plain, mask, marked: true },
+    disabled: plain,
+    fallback: { ...plain, mask },
+  });
+});
+
 test("the read-only profile account row retains its native opacity and cursor when wallpaper is toggled", async (t) => {
   const fixture = await startHtmlFixture(`<!doctype html><meta charset="utf-8">
     <style>@layer utilities { .account { opacity: .9; cursor: default; } }</style>
-    <button aria-label="Open profile menu" aria-haspopup="menu" aria-expanded="true"></button>
-    <div role="menu" data-radix-menu-content data-state="open">
+    <button id="profile-trigger" aria-label="Open profile menu" aria-haspopup="menu" aria-expanded="true" aria-controls="profile-menu"></button>
+    <div id="profile-menu" role="menu" data-radix-menu-content data-state="open" aria-labelledby="profile-trigger">
       <div>
         <div role="presentation">
           <div id="account" class="account" role="menuitem" aria-disabled="true" data-disabled>
@@ -7416,6 +7647,13 @@ test("the read-only profile account row retains its native opacity and cursor wh
         </div>
         <div id="other" role="menuitem" aria-disabled="true" data-disabled>Unavailable action</div>
       </div>
+    </div>
+    <div role="menu" data-radix-menu-content data-state="open">
+      <div><div role="presentation">
+        <div id="lookalike" class="account" role="menuitem" aria-disabled="true" data-disabled>
+          <div data-menu-row-content><span data-leading-icon-slot="menu"></span>Unavailable elsewhere</div>
+        </div>
+      </div></div>
     </div>`);
   const { port, options } = await startRuntimeFixture(
     t,
@@ -7424,21 +7662,46 @@ test("the read-only profile account row retains its native opacity and cursor wh
   );
   const read = (source) => evaluateInPage(port, source, options);
   const rows = () =>
-    read(`[...document.querySelectorAll('#account, #other')].map(row => {
+    read(`[...document.querySelectorAll('#account, #other, #lookalike')].map(row => {
     const { opacity, cursor } = getComputedStyle(row);
     return { opacity, cursor, disabled: row.getAttribute('aria-disabled'), nativeDisabled: row.hasAttribute('data-disabled') };
   })`);
   const native = await rows();
   assert.equal(native[0].opacity, "0.9");
-  const enabled = [
-    native[0],
-    { ...native[1], opacity: "0.48", cursor: "not-allowed" },
-  ];
+  const dimmed = native.map((row) => ({
+    ...row,
+    opacity: "0.48",
+    cursor: "not-allowed",
+  }));
+  const enabled = [native[0], ...dimmed.slice(1)];
+  const markerCount = () =>
+    read(
+      `document.querySelectorAll('[data-codex-wallpaper-profile-menu]').length`
+    );
+  const expand = (value) =>
+    read(
+      `document.querySelector('#profile-trigger').setAttribute('aria-expanded', '${value}')`
+    );
 
   await applyStaticBackground(port, options);
   assert.deepEqual(await rows(), enabled);
+  assert.equal(await markerCount(), 1);
+  await expand(false);
+  assert.deepEqual(await rows(), dimmed);
+  assert.equal(await markerCount(), 0);
+  await expand(true);
+  assert.deepEqual(await rows(), enabled);
+  await read(`{
+    const menu = document.querySelector('#profile-menu');
+    const next = menu.cloneNode(true);
+    next.removeAttribute('data-codex-wallpaper-profile-menu');
+    menu.replaceWith(next);
+  }`);
+  assert.deepEqual(await rows(), enabled);
+  assert.equal(await markerCount(), 1);
   await read("globalThis.__codexWallpaperApi.disable(false)");
   assert.deepEqual(await rows(), native);
+  assert.equal(await markerCount(), 0);
   await read("globalThis.__codexWallpaperApi.enable(false)");
   assert.deepEqual(await rows(), enabled);
 });
@@ -7547,35 +7810,518 @@ test("usage rows retain their hover tooltip and open native usage settings while
   );
 });
 
-test("modern tab side panels use the wallpaper surface material", async (t) => {
-  const { port, options } = await startRuntimeFixture(t, { library: [] });
-  const createPanel = `(() => {
-    const panel = document.createElement("aside");
-    panel.dataset.appShellFocusArea = "right-panel";
-    panel.innerHTML = '<div id="app-shell-tab-panel-fixture" role="tabpanel"><div id="modern-right-surface" class="electron:bg-surface" style="background-color: rgb(35 35 35)">Changes</div></div>';
-    document.querySelector("[data-app-shell-main-surface]").append(panel);
-  })()`;
-  await evaluateInPage(port, createPanel, options);
-  const appearance = `(() => ({
-    panel: getComputedStyle(document.querySelector("aside[data-app-shell-focus-area='right-panel']")).backgroundColor,
-    surface: getComputedStyle(document.querySelector("#modern-right-surface")).backgroundColor,
-  }))()`;
-  const native = await evaluateInPage(port, appearance, options);
-  await applyStaticBackground(port, { ...options, payload: { library: [] } });
-  const adapted = await evaluateInPage(port, appearance, options);
-  assert.equal(native.surface, "rgb(35, 35, 35)");
-  assert.ok(
-    Number(adapted.panel.match(/\/ ([\d.]+)\)$/)?.[1]) >= 0.8,
-    JSON.stringify(adapted)
+test("legacy side-panel styles use a scoped runtime marker", async (t) => {
+  const { port, options } = await startRuntimeFixture(t);
+  await applyStaticBackground(port, options);
+  const selectors = await evaluateInPage(
+    port,
+    `Array.from(
+      document.getElementById("${rootId}-style").sheet.cssRules,
+      (rule) => rule.selectorText
+    ).filter(
+      (selector) =>
+        selector?.startsWith("body ") &&
+        !selector.includes("data-codex-wallpaper-workspace-frame") &&
+        (selector?.includes("data-codex-wallpaper-right-panel") ||
+          selector?.includes("data-codex-wallpaper-right-content"))
+    )`,
+    options
   );
-  assert.notEqual(adapted.surface, native.surface);
-  assert.notEqual(adapted.surface, "rgba(0, 0, 0, 0)");
+  assert.equal(selectors.length, 2, JSON.stringify(selectors));
+  for (const selector of selectors)
+    assert.doesNotMatch(selector, /:has\(/u, selector);
+});
+
+test("right-panel and workspace styles follow the workspace backing", async (t) => {
+  const fixture = await startHtmlFixture(`<!doctype html><meta charset="utf-8">
+    <div data-app-shell-frame>
+      <div data-app-shell-workspace-row>
+        <div id="legacy-workspace" data-app-shell-workspace>
+          <div data-app-shell-surface-backing></div>
+          <main data-app-shell-main-surface>
+            <div id="legacy-right" data-app-shell-focus-area="right-panel">
+              <div id="legacy-diff" data-testid="diff-preview-scroll" style="background-color: rgb(20 30 40)"></div>
+            </div>
+            <aside id="legacy-shell" data-app-shell-focus-area="right-panel" style="background-color: rgb(30 40 50)">
+              <div role="tabpanel"></div>
+              <div data-app-shell-pane-content-viewport></div>
+            </aside>
+          </main>
+        </div>
+      </div>
+    </div>`);
+  const { port, options } = await startRuntimeFixture(
+    t,
+    { library: [] },
+    fixture
+  );
+  const read = () =>
+    evaluateInPage(
+      port,
+      `(() => ({
+        marker: document.querySelector("#legacy-right").hasAttribute("data-codex-wallpaper-right-content"),
+        background: getComputedStyle(document.querySelector("#legacy-diff")).backgroundColor,
+      }))()`,
+      options
+    );
+  const nextPaint = () =>
+    evaluateInPage(
+      port,
+      `new Promise((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(resolve))
+      )`,
+      options
+    );
+  const readWorkspace = () =>
+    evaluateInPage(
+      port,
+      `(() => {
+        const frame = document.querySelector("[data-app-shell-frame]");
+        return {
+          marked: frame.hasAttribute("data-codex-wallpaper-workspace-frame"),
+          background: getComputedStyle(frame).backgroundColor,
+        };
+      })()`,
+      options
+    );
+  const native = await read();
+  assert.deepEqual(native, {
+    marker: false,
+    background: "rgb(20, 30, 40)",
+  });
+  const readShell = () =>
+    evaluateInPage(
+      port,
+      `(() => ({
+        marker: document.querySelector("#legacy-shell").hasAttribute("data-codex-wallpaper-right-panel"),
+        background: getComputedStyle(document.querySelector("#legacy-shell")).backgroundColor,
+      }))()`,
+      options
+    );
+  const nativeShell = await readShell();
+  assert.deepEqual(nativeShell, {
+    marker: false,
+    background: "rgb(30, 40, 50)",
+  });
+  await applyStaticBackground(port, options);
+  assert.deepEqual(await readWorkspace(), {
+    marked: true,
+    background: "rgba(0, 0, 0, 0)",
+  });
+  assert.deepEqual(await read(), native);
+  const adaptedShell = await readShell();
+  assert.equal(adaptedShell.marker, true);
+  assert.notEqual(adaptedShell.background, nativeShell.background);
+  assert.match(adaptedShell.background, /\/ 0\)$/);
+  await evaluateInPage(
+    port,
+    `(() => {
+      const pane = document.createElement("div");
+      pane.dataset.appShellPaneContentViewport = "";
+      document.querySelector("#legacy-right").append(pane);
+    })()`,
+    options
+  );
+  await nextPaint();
+  assert.deepEqual(await read(), {
+    marker: true,
+    background: "rgba(0, 0, 0, 0)",
+  });
+  await evaluateInPage(
+    port,
+    `document.querySelector("[data-app-shell-surface-backing]").removeAttribute("data-app-shell-surface-backing")`,
+    options
+  );
+  await nextPaint();
+  assert.deepEqual(await read(), native);
+  const unbackedWorkspace = await readWorkspace();
+  assert.equal(unbackedWorkspace.marked, false);
+  assert.notEqual(unbackedWorkspace.background, "rgba(0, 0, 0, 0)");
+  await evaluateInPage(
+    port,
+    `(() => {
+      const backing = document.querySelector("#legacy-workspace > div");
+      backing.dataset.appShellSurfaceBacking = "";
+    })()`,
+    options
+  );
+  await nextPaint();
+  assert.deepEqual(await read(), {
+    marker: true,
+    background: "rgba(0, 0, 0, 0)",
+  });
+  await evaluateInPage(
+    port,
+    `document.querySelector("#legacy-right [data-app-shell-pane-content-viewport]").removeAttribute("data-app-shell-pane-content-viewport")`,
+    options
+  );
+  await nextPaint();
+  assert.deepEqual(await read(), native);
+  await evaluateInPage(
+    port,
+    `document.querySelector("#legacy-right > div").dataset.appShellPaneContentViewport = ""`,
+    options
+  );
+  await nextPaint();
+  assert.deepEqual(await read(), {
+    marker: true,
+    background: "rgba(0, 0, 0, 0)",
+  });
+  await evaluateInPage(
+    port,
+    `document.querySelector("[data-app-shell-frame]").removeAttribute("data-app-shell-frame")`,
+    options
+  );
+  await nextPaint();
+  assert.equal((await read()).marker, false);
+  await evaluateInPage(
+    port,
+    `document.querySelector("#legacy-workspace").parentElement.parentElement.setAttribute("data-app-shell-frame", "")`,
+    options
+  );
+  await nextPaint();
+  assert.equal((await readWorkspace()).marked, true);
   await evaluateInPage(
     port,
     "globalThis.__codexWallpaperApi.disable()",
     options
   );
-  assert.deepEqual(await evaluateInPage(port, appearance, options), native);
+  assert.deepEqual(await read(), native);
+  assert.deepEqual(await readShell(), nativeShell);
+  assert.equal((await readWorkspace()).marked, false);
+});
+
+test("modern tab side panels follow right opacity and blur the wallpaper once", async (t) => {
+  const fixture = await startHtmlFixture(`<!doctype html><meta charset="utf-8">
+    <style>
+      [data-codex-wallpaper-layer] .media.builtin {
+        background: repeating-linear-gradient(90deg, #181818 0 16px, #e8e8e8 16px 32px) !important;
+      }
+    </style>
+    <div data-app-shell-frame>
+      <div data-app-shell-titlebar style="position:fixed;inset:0 0 auto;height:48px">
+        <button data-app-shell-workspace-layout-toggle="right-panel">Right pane</button>
+      </div>
+      <div data-app-shell-workspace-row>
+        <div data-app-shell-workspace>
+          <div data-app-shell-surface-backing></div>
+          <main data-app-shell-main-surface></main>
+        </div>
+      </div>
+    </div>`);
+  const { port, options } = await startRuntimeFixture(
+    t,
+    { library: [] },
+    fixture
+  );
+  const createPanel = `(() => {
+    const panel = document.createElement("aside");
+    panel.id = "tabbed-right-panel";
+    panel.dataset.appShellFocusArea = "right-panel";
+    panel.style.cssText = "position:fixed;inset:48px 0 0 auto;width:320px";
+    panel.innerHTML = \`
+      <div id="modern-right-viewport" data-app-shell-pane-content-viewport>
+        <div role="tabpanel">
+          <div id="modern-right-surface" class="electron:bg-surface" style="background-color: rgb(35 35 35)">
+            <div data-testid="diff-preview-scroll"><div class="composer-diff-simple-line">Changes</div></div>
+            <div id="modern-webview" class="electron:bg-surface" data-browser-sidebar-webview>Browser</div>
+          </div>
+        </div>
+      </div>
+    \`;
+    const newTab = document.createElement("div");
+    newTab.dataset.appShellTabs = "";
+    newTab.innerHTML = '<div id="tab-backing" style="background-color:var(--app-shell-panel-background, rgb(24 24 28))"><div role="tabpanel"><div data-new-tab-scroll-root style="background-color:rgb(35 35 35)"></div></div></div>';
+    panel.append(newTab);
+    const untabbed = document.createElement("aside");
+    untabbed.id = "untabbed-right-panel";
+    untabbed.dataset.appShellFocusArea = "right-panel";
+    untabbed.style.backgroundColor = "rgb(20 30 40)";
+    document.querySelector("[data-app-shell-main-surface]").append(panel);
+    document.querySelector("[data-app-shell-main-surface]").append(untabbed);
+  })()`;
+  await evaluateInPage(port, createPanel, options);
+  const appearance = `(() => ({
+    panel: getComputedStyle(document.querySelector("#tabbed-right-panel")).backgroundColor,
+    panelBlur: getComputedStyle(document.querySelector("#tabbed-right-panel")).backdropFilter,
+    wallpaperBlur: getComputedStyle(document.querySelector("[data-codex-wallpaper-layer] .dim") || document.body, "::after").backdropFilter,
+    wallpaperBlurWidth: getComputedStyle(document.querySelector("[data-codex-wallpaper-layer] .dim") || document.body, "::after").width,
+    title: getComputedStyle(document.querySelector("[data-codex-wallpaper-layer]") || document.body, "::after").backgroundColor,
+    surface: getComputedStyle(document.querySelector("#modern-right-surface")).backgroundColor,
+    diffLine: getComputedStyle(document.querySelector(".composer-diff-simple-line")).backgroundColor,
+    webview: getComputedStyle(document.querySelector("#modern-webview")).backgroundColor,
+    untabbed: getComputedStyle(document.querySelector("#untabbed-right-panel")).backgroundColor,
+    backing: getComputedStyle(document.querySelector("#tab-backing")).backgroundColor,
+    newTab: getComputedStyle(document.querySelector("[data-new-tab-scroll-root]")).backgroundColor,
+    panelMarked: document.querySelector("#tabbed-right-panel").hasAttribute("data-codex-wallpaper-right-panel"),
+    untabbedMarked: document.querySelector("#untabbed-right-panel").hasAttribute("data-codex-wallpaper-right-panel"),
+  }))()`;
+  const native = await evaluateInPage(port, appearance, options);
+  await applyStaticBackground(port, { ...options, payload: { library: [] } });
+  const adapted = await evaluateInPage(port, appearance, options);
+  assert.equal(native.surface, "rgb(35, 35, 35)");
+  assert.match(adapted.panel, /\/ 0\)$/);
+  assert.equal(adapted.title, adapted.panel);
+  assert.equal(adapted.surface, "rgba(0, 0, 0, 0)");
+  assert.notEqual(adapted.diffLine, adapted.surface);
+  assert.equal(adapted.webview, "rgb(12, 12, 16)");
+  assert.equal(adapted.backing, "rgba(0, 0, 0, 0)");
+  assert.equal(adapted.newTab, "rgba(0, 0, 0, 0)");
+  assert.equal(adapted.panelMarked, true);
+  assert.equal(adapted.untabbed, native.untabbed);
+  assert.equal(adapted.untabbedMarked, false);
+  await pressWallpaperShortcut(port, options, "S");
+  const adjust = async (selector, value) => {
+    await evaluateInPage(
+      port,
+      `(() => {
+        const input = document.querySelector(${JSON.stringify(selector)});
+        input.value = ${JSON.stringify(value)};
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      })()`,
+      options
+    );
+    return evaluateInPage(port, appearance, options);
+  };
+  for (const opacity of [40, 100, 0]) {
+    const state = await adjust(
+      `[data-surface-override-value='right']`,
+      opacity
+    );
+    assert.equal(state.title, state.panel);
+    if (opacity === 100) assert.doesNotMatch(state.panel, /\//);
+    else assert.match(state.panel, new RegExp(`/ ${opacity / 100}\\)$`));
+    assert.equal(state.surface, adapted.surface);
+  }
+  await pressWallpaperShortcut(port, options, "S");
+  const wallpaperContrast = async () => {
+    const { data } = await callMainPage(
+      port,
+      "Page.captureScreenshot",
+      { format: "png" },
+      options.page,
+      true
+    );
+    return evaluateInPage(
+      port,
+      `(async () => {
+        const image = new Image();
+        image.src = "data:image/png;base64,${data}";
+        await image.decode();
+        const canvas = document.createElement("canvas");
+        canvas.width = image.width;
+        canvas.height = image.height;
+        const context = canvas.getContext("2d");
+        context.drawImage(image, 0, 0);
+        const boundary = document.querySelector("#tabbed-right-panel").getBoundingClientRect().left;
+        const contrast = (start) => {
+          const pixels = context.getImageData(start, 128, 32, 1).data;
+          const red = Array.from(pixels).filter((_, index) => index % 4 === 0);
+          return Math.max(...red) - Math.min(...red);
+        };
+        return { left: contrast(boundary - 96), right: contrast(boundary + 64) };
+      })()`,
+      options
+    );
+  };
+  const sharp = await wallpaperContrast();
+  const blurred = await adjust(`[data-setting='rightBlur']`, 12);
+  assert.equal(blurred.wallpaperBlur, "blur(12px)");
+  assert.equal(blurred.wallpaperBlurWidth, "320px");
+  assert.equal(blurred.panelBlur, "none");
+  const softened = await wallpaperContrast();
+  assert.ok(
+    sharp.right > 35 && softened.right < sharp.right * 0.6,
+    JSON.stringify({ sharp, softened })
+  );
+  assert.equal(softened.left, sharp.left);
+  await evaluateInPage(
+    port,
+    `(async () => {
+      document.querySelector("#modern-right-viewport").removeAttribute("data-app-shell-pane-content-viewport");
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    })()`,
+    options
+  );
+  const fallback = await evaluateInPage(port, appearance, options);
+  assert.equal(fallback.wallpaperBlur, "none");
+  assert.equal(fallback.panelBlur, "blur(12px)");
+  assert.equal(fallback.surface, adapted.surface);
+  await evaluateInPage(
+    port,
+    `(() => {
+      const panel = document.querySelector("#tabbed-right-panel");
+      panel.removeAttribute("data-app-shell-focus-area");
+      return new Promise((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(resolve))
+      );
+    })()`,
+    options
+  );
+  const unfocused = await evaluateInPage(port, appearance, options);
+  assert.equal(unfocused.panelMarked, false);
+  assert.equal(unfocused.panel, native.panel);
+  await evaluateInPage(
+    port,
+    `(() => {
+      const panel = document.querySelector("#tabbed-right-panel");
+      panel.dataset.appShellFocusArea = "right-panel";
+      return new Promise((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(resolve))
+      );
+    })()`,
+    options
+  );
+  assert.equal(
+    (await evaluateInPage(port, appearance, options)).panelMarked,
+    true
+  );
+  await evaluateInPage(
+    port,
+    `(() => {
+      const panel = document.querySelector("#untabbed-right-panel");
+      panel.innerHTML = '<div role="tabpanel">Files</div>';
+      return new Promise((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(resolve))
+      );
+    })()`,
+    options
+  );
+  const markedLater = await evaluateInPage(port, appearance, options);
+  assert.equal(markedLater.untabbedMarked, true);
+  assert.match(markedLater.untabbed, /\/ 0\)$/);
+  await evaluateInPage(
+    port,
+    `(() => {
+      const panel = document.querySelector("#untabbed-right-panel");
+      panel.querySelector("[role='tabpanel']").setAttribute("role", "none");
+      return new Promise((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(resolve))
+      );
+    })()`,
+    options
+  );
+  const unmarked = await evaluateInPage(port, appearance, options);
+  assert.equal(unmarked.untabbedMarked, false);
+  assert.equal(unmarked.untabbed, native.untabbed);
+  await evaluateInPage(
+    port,
+    "globalThis.__codexWallpaperApi.disable()",
+    options
+  );
+  const disabled = await evaluateInPage(port, appearance, options);
+  assert.equal(disabled.panelMarked, false);
+  assert.deepEqual(
+    {
+      panel: disabled.panel,
+      surface: disabled.surface,
+      untabbed: disabled.untabbed,
+    },
+    {
+      panel: native.panel,
+      surface: native.surface,
+      untabbed: native.untabbed,
+    }
+  );
+});
+
+test("the right-panel browser paints and receives clicks above the workspace", async (t) => {
+  const fixture = await startHtmlFixture(`<!doctype html><meta charset="utf-8">
+    <style>
+      body { margin: 0; }
+      main { position: relative; isolation: isolate; height: 100vh; }
+      aside, [data-browser-sidebar-webview] { position: fixed; inset: 100px 0 0 55%; }
+      aside { z-index: 41; }
+      aside > div { height: 100%; }
+      [data-embedded-frame-host-root], [data-browser-host-root] { position: fixed; inset: 0; pointer-events: none; }
+      [data-browser-host-root] { contain: paint; clip-path: inset(32px 0 0); }
+      [data-browser-sidebar-webview] { pointer-events: auto; }
+      iframe { display: block; width: 100%; height: 100%; border: 0; }
+      #native-overlay { position: fixed; inset: 120px 16px auto auto; z-index: 100; }
+    </style>
+    <main data-app-shell-main-surface>
+      <aside data-app-shell-focus-area="right-panel">
+        <div role="tabpanel"><div data-browser-sidebar-primary-focus-target></div></div>
+      </aside>
+    </main>
+    <div data-embedded-frame-host-root>
+      <div data-browser-host-root>
+        <div data-browser-sidebar-webview data-app-shell-focus-area="right-panel">
+          <iframe id="browser-guest" srcdoc="<body style='margin:0;min-height:100vh;background:rgb(24,188,108)' onclick='document.body.dataset.clicked=1'>Guest page</body>"></iframe>
+        </div>
+      </div>
+    </div>
+    <div id="native-overlay" role="dialog" aria-modal="true" hidden><button>Native dialog action</button></div>`);
+  const { port, options } = await startRuntimeFixture(
+    t,
+    { library: [] },
+    fixture
+  );
+  const evaluate = (expression) => evaluateInPage(port, expression, options);
+  const guestReceivesPointer = `(() => {
+    const guest = document.querySelector("#browser-guest");
+    const rect = guest.getBoundingClientRect();
+    return document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2) === guest;
+  })()`;
+  assert.equal(await evaluate(guestReceivesPointer), true);
+  await applyStaticBackground(port, options);
+  assert.equal(
+    await evaluate(guestReceivesPointer),
+    true,
+    "the workspace covered the embedded page"
+  );
+  const clip = await evaluate(`(() => {
+    const rect = document.querySelector("#browser-guest").getBoundingClientRect();
+    return { x: Math.round(rect.x + rect.width / 2), y: Math.round(rect.y + rect.height / 2), width: 1, height: 1, scale: 1 };
+  })()`);
+  const { data } = await callMainPage(
+    port,
+    "Page.captureScreenshot",
+    { format: "png", clip },
+    options.page,
+    true
+  );
+  const pixel = await evaluate(`(async () => {
+    const image = new Image();
+    image.src = "data:image/png;base64,${data}";
+    await image.decode();
+    const context = document.createElement("canvas").getContext("2d");
+    context.drawImage(image, 0, 0);
+    return Array.from(context.getImageData(0, 0, 1, 1).data);
+  })()`);
+  assert.deepEqual(pixel, [24, 188, 108, 255]);
+  assert.equal(
+    await clickAtElementCenter(port, options, "#browser-guest"),
+    true
+  );
+  assert.equal(
+    await evaluate(
+      `document.querySelector("#browser-guest").contentDocument.body.dataset.clicked`
+    ),
+    "1"
+  );
+
+  await evaluate(`document.querySelector("#native-overlay").hidden = false`);
+  assert.equal(
+    await clickAtElementCenter(port, options, "#native-overlay button"),
+    true
+  );
+  await evaluate(`(() => {
+    document.querySelector("#native-overlay").hidden = true;
+    document.querySelector("[role='tabpanel']").inert = true;
+    document.querySelector("[data-browser-sidebar-webview]").style.visibility = "hidden";
+  })()`);
+  const rootLevel = `getComputedStyle(document.querySelector("[data-embedded-frame-host-root]")).zIndex`;
+  assert.equal(await evaluate(rootLevel), "auto");
+  assert.equal(await evaluate(guestReceivesPointer), false);
+  await evaluate(`(() => {
+    document.querySelector("[role='tabpanel']").inert = false;
+    document.querySelector("[data-browser-sidebar-webview]").style.visibility = "visible";
+  })()`);
+  assert.equal(await evaluate(guestReceivesPointer), true);
+  await evaluate("globalThis.__codexWallpaperApi.disable(false)");
+  assert.equal(await evaluate(rootLevel), "auto");
+  assert.equal(await evaluate(guestReceivesPointer), true);
 });
 
 test("the native settings dialog shows the wallpaper without a background tint", async (t) => {
@@ -7700,6 +8446,88 @@ test("the native settings dialog shows the wallpaper without a background tint",
     options
   );
   assert.deepEqual(await evaluateInPage(port, appearance, options), native);
+});
+
+test("native modals take pointer and keyboard priority over wallpaper settings", async (t) => {
+  const fixture = await startHtmlFixture(`<!doctype html><meta charset="utf-8">
+    <button id="main-button">Main window</button>
+    <div role="menu">Nonmodal menu</div>
+    <div role="dialog" aria-modal="false">Nonmodal dialog</div>
+    <div id="native-portal" style="position:fixed;inset:0;z-index:100;pointer-events:none">
+      <div class="settings-dialog" role="dialog" data-state="closed" hidden>
+        <div data-settings-nav-scroll-container>
+          <button id="native-button" style="position:fixed;pointer-events:auto">Native settings</button>
+        </div>
+      </div>
+    </div>`);
+  const { port, options } = await startRuntimeFixture(
+    t,
+    { library: [] },
+    fixture
+  );
+  const evaluate = (expression) => evaluateInPage(port, expression, options);
+  const press = () => pressWallpaperShortcut(port, options, "S");
+  const state = `(() => ({
+    open: document.querySelector("[data-codex-wallpaper-panel]").classList.contains("open"),
+    focus: document.activeElement.matches("[data-codex-wallpaper-panel]") ? "wallpaper" : document.activeElement.id,
+  }))()`;
+  await applyStaticBackground(port, options);
+  await evaluate(`document.querySelector("#main-button").focus()`);
+  await press();
+  assert.deepEqual(await evaluate(state), { open: true, focus: "wallpaper" });
+  await evaluate(`(() => {
+    const panel = document.querySelector("[data-codex-wallpaper-panel]").getBoundingClientRect();
+    const dialog = document.querySelector(".settings-dialog");
+    const button = document.querySelector("#native-button");
+    button.style.left = (panel.left + 40) + "px";
+    button.style.top = (panel.top + 40) + "px";
+    button.onclick = () => { button.dataset.clicked = "true"; };
+    dialog.dataset.state = "open";
+    dialog.hidden = false;
+    button.focus();
+  })()`);
+  assert.equal(
+    await clickAtElementCenter(port, options, "#native-button"),
+    true
+  );
+  assert.equal(
+    await evaluate(`document.querySelector("#native-button").dataset.clicked`),
+    "true"
+  );
+  assert.deepEqual(await evaluate(state), {
+    open: false,
+    focus: "native-button",
+  });
+  await press();
+  assert.deepEqual(await evaluate(state), {
+    open: false,
+    focus: "native-button",
+  });
+  await evaluate(`(() => {
+    const dialog = document.querySelector(".settings-dialog");
+    dialog.dataset.state = "closed";
+    dialog.hidden = true;
+    document.querySelector("#main-button").focus();
+  })()`);
+  await press();
+  assert.deepEqual(await evaluate(state), { open: true, focus: "wallpaper" });
+  await press();
+  assert.deepEqual(await evaluate(state), {
+    open: false,
+    focus: "main-button",
+  });
+
+  await evaluate(`(() => {
+    const dialog = document.createElement("dialog");
+    dialog.innerHTML = '<button id="confirm-button" autofocus>Confirm</button>';
+    document.body.append(dialog);
+    dialog.showModal();
+  })()`);
+  await press();
+  assert.deepEqual(await evaluate(state), {
+    open: false,
+    focus: "confirm-button",
+  });
 });
 
 test(

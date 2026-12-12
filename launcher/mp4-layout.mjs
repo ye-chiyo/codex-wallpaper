@@ -92,28 +92,14 @@ export async function prepareMp4VirtualLayout(path, fileSize) {
   const handle = await open(path, "r");
   try {
     const header = Buffer.alloc(16);
-    const { bytesRead } = await handle.read(header, 0, header.length, 0);
-    if (bytesRead < 8 || header.toString("latin1", 4, 8) !== "ftyp")
-      return null;
-
     let offset = 0;
     let mdat = null;
     let moov = null;
     while (offset < fileSize) {
-      const boxHeaderBuffer = Buffer.alloc(16);
-      const read = await handle.read(
-        boxHeaderBuffer,
-        0,
-        boxHeaderBuffer.length,
-        offset
-      );
-      const box = boxHeader(boxHeaderBuffer, 0, read.bytesRead);
-      if (
-        !box ||
-        !Number.isSafeInteger(box.size) ||
-        box.size > fileSize - offset
-      )
-        return null;
+      const { bytesRead } = await handle.read(header, 0, header.length, offset);
+      const box = boxHeader(header, 0, bytesRead);
+      if (!box || box.size > fileSize - offset) return null;
+      if (offset === 0 && box.type !== "ftyp") return null;
       if (box.type === "mdat") {
         if (mdat) return null;
         mdat = {
@@ -123,37 +109,31 @@ export async function prepareMp4VirtualLayout(path, fileSize) {
         };
       } else if (box.type === "moov") {
         if (moov || box.size > maximumMoovBytes) return null;
-        const bytes = Buffer.alloc(box.size);
-        const moovRead = await handle.read(bytes, 0, bytes.length, offset);
-        if (moovRead.bytesRead !== bytes.length) return null;
-        moov = { start: offset, end: offset + box.size, bytes };
+        moov = { start: offset, size: box.size, end: offset + box.size };
       }
       offset += box.size;
     }
-    if (
-      offset !== fileSize ||
-      !mdat ||
-      !moov ||
-      (moov.start < mdat.end && moov.end > mdat.start)
-    )
-      return null;
+    if (!mdat || !moov) return null;
 
     if (moov.start < mdat.start) {
       return {
         version: 1,
         size: fileSize,
         layout: "original",
-        moovSize: moov.bytes.length,
+        moovSize: moov.size,
         offsetCount: 0,
         segments: [{ type: "slice", offset: 0, length: fileSize }],
       };
     }
 
-    if (forbiddenLayoutTypes.some((type) => moov.bytes.includes(type, 4)))
+    const bytes = Buffer.alloc(moov.size);
+    const read = await handle.read(bytes, 0, bytes.length, moov.start);
+    if (read.bytesRead !== bytes.length) return null;
+    if (forbiddenLayoutTypes.some((type) => bytes.includes(type, 4)))
       return null;
-    const delta = moov.end - moov.start;
+    const delta = moov.size;
     const offsetCount = adjustChunkOffsets(
-      moov.bytes,
+      bytes,
       mdat.payloadStart,
       mdat.end,
       delta
@@ -163,7 +143,7 @@ export async function prepareMp4VirtualLayout(path, fileSize) {
     const segments = [];
     if (mdat.start > 0)
       segments.push({ type: "slice", offset: 0, length: mdat.start });
-    segments.push({ type: "inline", data: moov.bytes.toString("base64") });
+    segments.push({ type: "inline", data: bytes.toString("base64") });
     if (moov.start > mdat.start)
       segments.push({
         type: "slice",
@@ -181,7 +161,7 @@ export async function prepareMp4VirtualLayout(path, fileSize) {
       version: 1,
       size: fileSize,
       layout: "virtual",
-      moovSize: moov.bytes.length,
+      moovSize: bytes.length,
       offsetCount,
       segments,
     };

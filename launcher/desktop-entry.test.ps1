@@ -1,7 +1,21 @@
 $ErrorActionPreference = 'Stop'
-$root = Join-Path ([IO.Path]::GetTempPath()) ('codex-wallpaper-desktop-' + [guid]::NewGuid().ToString('N'))
+$temporaryFolder = [IO.Path]::GetFullPath([IO.Path]::GetTempPath())
+$root = Join-Path $temporaryFolder ('codex-wallpaper-desktop-' + [guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($root)
 $env:CODEX_WALLPAPER_SUPPRESS_ERROR_UI = '1'
+
+function Close-DesktopFixtureProcess([Diagnostics.Process]$Process) {
+    try {
+        if (-not $Process.HasExited) {
+            try { $Process.Kill() } catch [InvalidOperationException] {
+                if (-not $Process.HasExited) { throw }
+            }
+            if (-not $Process.WaitForExit(5000)) { throw 'The desktop fixture did not exit during cleanup.' }
+        }
+    } finally {
+        $Process.Dispose()
+    }
+}
 
 try {
     $compiler = Join-Path ([Runtime.InteropServices.RuntimeEnvironment]::GetRuntimeDirectory()) 'csc.exe'
@@ -30,19 +44,25 @@ Add-Type -Namespace CodexWallpaperTest -Name Console -MemberDefinition @"
 if (-not $Launch -or [Threading.Thread]::CurrentThread.GetApartmentState() -ne 'STA') { exit 2 }
 if ([CodexWallpaperTest.Console]::GetConsoleWindow() -ne [IntPtr]::Zero) { exit 3 }
 if ([Environment]::CurrentDirectory -ne $PSScriptRoot) { exit 4 }
+if (($env:PSModulePath -split ';') -contains (Join-Path $PSScriptRoot 'foreign-modules')) { exit 5 }
 Add-Content -LiteralPath (Join-Path $PSScriptRoot 'invocations.txt') -Value 'launched'
 exit 17
 '@ | Set-Content -LiteralPath $fixture -Encoding UTF8
 
-    $process = Start-Process -FilePath $entry -ArgumentList ('"{0}"' -f $fixture) -PassThru
+    $previousModulePath = $env:PSModulePath
+    $env:PSModulePath = (Join-Path $root 'foreign-modules') + ';' + $previousModulePath
     try {
-        if (-not $process.WaitForExit(10000)) { throw 'Desktop launcher timed out.' }
-        if ($process.ExitCode -ne 17 -or (@(Get-Content -LiteralPath $report) -join ',') -ne 'launched') {
-            throw "Expected one console-free PowerShell invocation and exit code 17. Got exit code $($process.ExitCode)."
+        $process = Start-Process -FilePath $entry -ArgumentList ('"{0}"' -f $fixture) -PassThru
+        try {
+            if (-not $process.WaitForExit(10000)) { throw 'Desktop launcher timed out.' }
+            if ($process.ExitCode -ne 17 -or (@(Get-Content -LiteralPath $report) -join ',') -ne 'launched') {
+                throw "Expected one console-free Windows PowerShell invocation with its own module path. Got exit code $($process.ExitCode)."
+            }
+        } finally {
+            Close-DesktopFixtureProcess $process
         }
     } finally {
-        if (-not $process.HasExited) { $process.Kill() }
-        $process.Dispose()
+        $env:PSModulePath = $previousModulePath
     }
     Write-Host 'Passed: GUI launcher calls its Windows PowerShell script once without a console.'
 
@@ -97,7 +117,9 @@ public static class DesktopFailureDialogProbe {
         'Q29kZXgg5aOB57q45ZCv5Yqo5aSx6LSl'))
     $encoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($message))
     Set-Content -LiteralPath $fixture -Encoding UTF8 -Value @"
-param([switch]`$Launch)
+param([switch]`$Launch, [switch]`$Unattended)
+if (-not `$Launch) { exit 2 }
+if (`$Unattended) { exit 19 }
 [Console]::WriteLine('CodexWallpaper:error:$encoded')
 exit 9
 "@
@@ -119,11 +141,19 @@ exit 9
             throw 'Failure dialog did not return the launcher exit code.'
         }
     } finally {
-        if (-not $process.HasExited) { $process.Kill() }
-        $process.Dispose()
-        $env:CODEX_WALLPAPER_SUPPRESS_ERROR_UI = '1'
+        Close-DesktopFixtureProcess $process
     }
     Write-Host 'Passed: launcher failures show a dialog with the user-facing reason.'
+
+    $process = Start-Process -FilePath $entry -ArgumentList ('"{0}" --unattended' -f $fixture) -WindowStyle Hidden -PassThru
+    try {
+        if (-not $process.WaitForExit(10000) -or $process.ExitCode -ne 19) {
+            throw 'The Startup desktop launcher must pass -Unattended and exit without a dialog.'
+        }
+    } finally {
+        Close-DesktopFixtureProcess $process
+        $env:CODEX_WALLPAPER_SUPPRESS_ERROR_UI = '1'
+    }
 
     @'
 param([switch]$Launch)
@@ -146,8 +176,7 @@ exit 17
             throw 'Graphics launcher should exit with its script while a background child holds the output pipe.'
         }
     } finally {
-        if (-not $process.HasExited) { $process.Kill() }
-        $process.Dispose()
+        Close-DesktopFixtureProcess $process
     }
     Write-Host 'Passed: a background child holding stdout cannot postpone desktop handoff.'
 
@@ -174,6 +203,9 @@ internal static class DesktopPreviewTest
 
     private static int CheckAnimation(string cache, string icon, Rectangle area)
     {
+        if (StartupScreen.LoadingAngle(270) >= 0 || StartupScreen.LoadingAngle(1130) <= 120 ||
+            StartupScreen.LoadingAngle(1450) <= 120 || StartupScreen.LoadingAngle(1490) != 120 ||
+            StartupScreen.LoadingAngle(2150) != 120 || StartupScreen.LoadingAngle(2350) >= 120) return 28;
         var bounds = new Rectangle(area.Left - 300, area.Top, 240, 150);
         using (var screen = StartupScreen.TryOpen(cache, icon, bounds))
         using (var before = new Bitmap(bounds.Width, bounds.Height))
@@ -190,20 +222,27 @@ internal static class DesktopPreviewTest
             // A square, solid fallback is contained in a wide window, even if the fit is cover.
             if (before.GetPixel(0, 75).G >= 50 || before.GetPixel(120, 20).G <= 90) return 22;
             screen.ShowLoadingIcon();
-            Pump(260);
+            Pump(270);
             screen.DrawToBitmap(first, rectangle);
-            Pump(220);
+            Pump(550);
             screen.DrawToBitmap(second, rectangle);
+            bool animated = (bool)typeof(StartupScreen)
+                .GetField("animateLoadingIcon", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(screen);
             int centeredChanges = 0;
+            bool rotated = false;
+            bool opaqueWhite = false;
             for (int y = 0; y < rectangle.Height; y++)
             for (int x = 0; x < rectangle.Width; x++)
             {
-                if (first.GetPixel(x, y) != second.GetPixel(x, y)) return 23;
-                if (before.GetPixel(x, y) == first.GetPixel(x, y)) continue;
-                if (Math.Abs(x - 120) > 24 || Math.Abs(y - 75) > 24) return 24;
+                var changed = first.GetPixel(x, y) != second.GetPixel(x, y);
+                rotated |= changed;
+                opaqueWhite |= first.GetPixel(x, y).ToArgb() == Color.White.ToArgb();
+                if (before.GetPixel(x, y) == first.GetPixel(x, y) && !changed) continue;
+                if (Math.Abs(x - 120) > 35 || Math.Abs(y - 75) > 35) return 24;
                 centeredChanges++;
             }
-            if (centeredChanges < 20) return 25;
+            if (rotated != animated) return 23;
+            if (centeredChanges < 20 || !opaqueWhite) return 25;
             bool revealed = false;
             screen.RevealInterface(() => revealed = true);
             Pump(270);
@@ -257,7 +296,7 @@ internal static class DesktopPreviewTest
     $bitmap = [System.Drawing.Bitmap]::new(32, 32)
     try {
         $graphics = [Drawing.Graphics]::FromImage($bitmap)
-        try { $graphics.FillEllipse([Drawing.Brushes]::White, 5, 5, 22, 22) } finally { $graphics.Dispose() }
+        try { $graphics.FillRectangle([Drawing.Brushes]::White, 9, 7, 14, 18) } finally { $graphics.Dispose() }
         $bitmap.Save($icon, [Drawing.Imaging.ImageFormat]::Png)
     } finally { $bitmap.Dispose() }
     $cache = Join-Path $root 'preview.json'
@@ -284,8 +323,7 @@ exit 17
             if (-not $process.WaitForExit(10000)) { throw 'Desktop startup preview fixture timed out.' }
             if ($process.ExitCode -ne 17) { throw "Expected preview $($case.Expected), exit code $($process.ExitCode)." }
         } finally {
-            if (-not $process.HasExited) { $process.Kill() }
-            $process.Dispose()
+            Close-DesktopFixtureProcess $process
         }
     }
     Write-Host 'Passed: valid preview acknowledges after paint, disabled and corrupt previews skip the window.'
@@ -348,8 +386,7 @@ exit 0
             throw 'Desktop launcher should still return the script exit code.'
         }
     } finally {
-        if (-not $process.HasExited) { $process.Kill() }
-        $process.Dispose()
+        Close-DesktopFixtureProcess $process
     }
 
     $testPoster = Join-Path $root 'square.png'
@@ -368,10 +405,9 @@ exit 0
         if (-not $process.WaitForExit(10000)) { throw 'Desktop loading animation fixture timed out.' }
         if ($process.ExitCode -ne 0) { throw "Desktop loading animation fixture failed with exit code $($process.ExitCode)." }
     } finally {
-        if (-not $process.HasExited) { $process.Kill() }
-        $process.Dispose()
+        Close-DesktopFixtureProcess $process
     }
-    Write-Host 'Passed: square fallback keeps its proportions; the mark settles in the center and the overlay fades out.'
+    Write-Host 'Passed: centered white mark follows the approved 660 ms hold and Windows motion preference, then fades out with the overlay.'
 
     $decoder = Get-Command ffmpeg.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($decoder) {
@@ -388,8 +424,7 @@ exit 0
             if (-not $process.WaitForExit(10000)) { throw 'Desktop video fixture timed out.' }
             if ($process.ExitCode -ne 0) { throw "Desktop video fixture failed with exit code $($process.ExitCode)." }
         } finally {
-            if (-not $process.HasExited) { $process.Kill() }
-            $process.Dispose()
+            Close-DesktopFixtureProcess $process
         }
         Write-Host 'Passed: the wallpaper presents both source video frames before any loading mark.'
     } else {
@@ -398,5 +433,9 @@ exit 0
 } finally {
     Remove-Item Env:\CODEX_WALLPAPER_SUPPRESS_ERROR_UI -ErrorAction SilentlyContinue
     Remove-Item Env:\CODEX_WALLPAPER_EXPECT_PREVIEW -ErrorAction SilentlyContinue
-    [IO.Directory]::Delete($root, $true)
+    $fixturePath = (Resolve-Path -LiteralPath $root).ProviderPath
+    if ([IO.Path]::GetDirectoryName($fixturePath) -ine $temporaryFolder.TrimEnd('\', '/')) {
+        throw 'The desktop fixture directory is outside the expected temporary folder.'
+    }
+    [IO.Directory]::Delete($fixturePath, $true)
 }

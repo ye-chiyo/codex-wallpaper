@@ -237,6 +237,7 @@ export async function attachWallpaperHost({
     } catch {
       return;
     }
+    if (!request || typeof request !== "object") return;
     if (request.type === "stop") {
       stopRequested = true;
       stopped = true;
@@ -294,8 +295,8 @@ export async function attachWallpaperHost({
       }
       return;
     }
+    if (!Object.hasOwn(requestHandlers, request.type)) return;
     const handler = requestHandlers[request.type];
-    if (!handler) return;
     const key = `${request.type}:${request.id}`;
     const running = inFlight.get(key);
     if (running) {
@@ -310,32 +311,26 @@ export async function attachWallpaperHost({
       requestVersion: 0,
     };
     inFlight.set(key, flight);
-    let attemptToken = flight.requestToken;
-    const deliver = async () => {
+    try {
       while (!stopped) {
-        attemptToken = flight.requestToken;
-        const requestVersion = flight.requestVersion;
-        let delivered;
+        const { requestToken, requestVersion } = flight;
         try {
-          delivered = await handler.run(session, request.id, attemptToken);
+          await handler.run(session, request.id, requestToken);
         } catch (error) {
-          if (flight.requestVersion !== requestVersion && !stopped) continue;
-          throw error;
+          if (stopped || flight.requestVersion !== requestVersion) continue;
+          await sessionEvaluate(
+            session,
+            `globalThis.__codexWallpaperApi?.${handler.error}(${JSON.stringify(
+              String(request.id)
+            )}, ${JSON.stringify(String(error?.message || error))}, ${JSON.stringify(requestToken)})`
+          ).catch(() => {});
         }
-        if (flight.requestVersion !== requestVersion && !stopped) continue;
-        if (delivered !== false) return;
+        // A discarded transfer is final unless a newer request arrived.
+        if (flight.requestVersion === requestVersion) break;
       }
-    };
-    deliver()
-      .catch(async (error) => {
-        await sessionEvaluate(
-          session,
-          `globalThis.__codexWallpaperApi?.${handler.error}(${JSON.stringify(
-            String(request.id)
-          )}, ${JSON.stringify(String(error?.message || error))}, ${JSON.stringify(attemptToken ?? null)})`
-        ).catch(() => {});
-      })
-      .finally(() => inFlight.delete(key));
+    } finally {
+      inFlight.delete(key);
+    }
   });
 
   try {

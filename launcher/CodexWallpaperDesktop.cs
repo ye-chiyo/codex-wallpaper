@@ -21,7 +21,8 @@ internal static class CodexWallpaperDesktop
     [STAThread]
     private static int Main(string[] args)
     {
-        if (args.Length != 1 || !Path.IsPathRooted(args[0]) || !File.Exists(args[0]))
+        bool unattended = args.Length == 2 && args[1] == "--unattended";
+        if ((!unattended && args.Length != 1) || !Path.IsPathRooted(args[0]) || !File.Exists(args[0]))
             return 2;
 
         // Keep the wallpaper in physical pixels on high-DPI monitors.
@@ -29,17 +30,18 @@ internal static class CodexWallpaperDesktop
         string launcher = Path.GetFullPath(args[0]);
         string cache = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             @"CodexWallpaper\P0b\startup-preview.json");
-        return Run(launcher, cache, Screen.FromPoint(Cursor.Position).WorkingArea);
+        return Run(launcher, cache, Screen.FromPoint(Cursor.Position).WorkingArea, unattended);
     }
 
-    internal static int Run(string launcher, string cache, Rectangle bounds)
+    internal static int Run(string launcher, string cache, Rectangle bounds, bool unattended = false)
     {
-        bool showFailureDialog =
+        bool showFailureDialog = !unattended &&
             Environment.GetEnvironmentVariable("CODEX_WALLPAPER_SUPPRESS_ERROR_UI") != "1";
         var start = new ProcessStartInfo
         {
             FileName = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"),
-            Arguments = "-NoProfile -NonInteractive -STA -File \"" + launcher + "\" -Launch",
+            Arguments = "-NoProfile -NonInteractive -STA -File \"" + launcher + "\" -Launch" +
+                (unattended ? " -Unattended" : ""),
             WorkingDirectory = Path.GetDirectoryName(launcher),
             UseShellExecute = false,
             CreateNoWindow = true,
@@ -47,6 +49,8 @@ internal static class CodexWallpaperDesktop
             RedirectStandardOutput = true,
             RedirectStandardError = true
         };
+        // The child is Windows PowerShell 5.1. Let it discover its own modules instead of loading PowerShell 7 definitions.
+        start.EnvironmentVariables.Remove("PSModulePath");
         start.EnvironmentVariables["CODEX_WALLPAPER_DESKTOP_HANDSHAKE"] = "1";
         string playbackClock = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(cache)),
             "startup-clock-" + Guid.NewGuid().ToString("N") + ".txt");
@@ -178,6 +182,13 @@ internal sealed class StartupScreen : Form
     [DllImport("user32.dll")]
     private static extern uint GetDpiForWindow(IntPtr window);
 
+    [DllImport("user32.dll")]
+    private static extern bool SystemParametersInfo(uint action, uint parameter, out int value, uint flags);
+
+    private const uint GetClientAreaAnimation = 0x1042;
+    private const double LoadingCycleMs = 2000;
+    private const double LoadingFadeMs = 170;
+
     internal sealed class Preferences
     {
         public bool enabled { get; set; }
@@ -196,6 +207,7 @@ internal sealed class StartupScreen : Form
 
     private readonly Bitmap poster;
     private readonly Bitmap icon;
+    private readonly bool animateLoadingIcon;
     private readonly Preferences preferences;
     private readonly Timer firstPaint = new Timer { Interval = 2000 };
     private readonly Timer handoff = new Timer { Interval = 30000 };
@@ -208,12 +220,16 @@ internal sealed class StartupScreen : Form
     private Action<bool> acknowledge;
     private Action completeReveal;
     private Bitmap background;
+    private float previousLoadingAngle;
 
     private StartupScreen(Bitmap poster, Bitmap icon, Preferences preferences, Rectangle bounds, StartupVideo video,
         string playbackClock)
     {
         this.poster = poster;
         this.icon = icon;
+        int animationsEnabled;
+        animateLoadingIcon = SystemParametersInfo(GetClientAreaAnimation, 0, out animationsEnabled, 0) &&
+            animationsEnabled != 0;
         this.preferences = preferences;
         this.video = video;
         this.playbackClock = playbackClock;
@@ -301,8 +317,8 @@ internal sealed class StartupScreen : Form
     {
         if (!Visible || loadingClock.IsRunning) return;
         loadingClock.Start();
-        animation.Start();
-        Invalidate(LoadingBounds);
+        if (animateLoadingIcon) animation.Start();
+        Invalidate(LoadingPaintBounds);
     }
 
     internal void RevealInterface(Action completed)
@@ -326,7 +342,14 @@ internal sealed class StartupScreen : Form
             Opacity = Math.Min(0.99, remaining);
         }
         if (video != null && video.HasFrame) Invalidate();
-        if (loadingClock.IsRunning && loadingClock.ElapsedMilliseconds < 190) Invalidate(LoadingBounds);
+        if (loadingClock.IsRunning && animateLoadingIcon)
+        {
+            double elapsed = loadingClock.Elapsed.TotalMilliseconds;
+            float angle = LoadingAngle(elapsed);
+            if (angle != previousLoadingAngle || elapsed < LoadingFadeMs + animation.Interval)
+                Invalidate(LoadingPaintBounds);
+            previousLoadingAngle = angle;
+        }
         else if (video == null && !revealClock.IsRunning) animation.Stop();
     }
 
@@ -336,6 +359,7 @@ internal sealed class StartupScreen : Form
         if (Visible) return;
         animation.Stop();
         loadingClock.Reset();
+        previousLoadingAngle = 0;
         revealClock.Reset();
         if (video != null) video.Dispose();
     }
@@ -378,7 +402,7 @@ internal sealed class StartupScreen : Form
         }
         var clip = args.ClipRectangle;
         PaintWallpaper(args.Graphics, background ?? poster);
-        if (loadingClock.IsRunning && clip.IntersectsWith(LoadingBounds))
+        if (loadingClock.IsRunning && clip.IntersectsWith(LoadingPaintBounds))
             PaintLoadingIcon(args.Graphics);
         if (acknowledge != null) BeginInvoke((Action)(() => CompleteFirstPaint(true)));
     }
@@ -397,7 +421,10 @@ internal sealed class StartupScreen : Form
         int height = (int)Math.Round(image.Height * scale);
         var destination = new Rectangle((ClientSize.Width - width) / 2, (ClientSize.Height - height) / 2, width, height);
         if (preferences.opacity >= 100)
-            graphics.DrawImage(image, destination);
+        {
+            if (image.Size == destination.Size) graphics.DrawImageUnscaled(image, destination.Location);
+            else graphics.DrawImage(image, destination);
+        }
         else using (var attributes = new ImageAttributes())
         {
             var color = new ColorMatrix { Matrix33 = Math.Max(0, Math.Min(100, preferences.opacity)) / 100 };
@@ -418,17 +445,59 @@ internal sealed class StartupScreen : Form
         }
     }
 
+    private Rectangle LoadingPaintBounds
+    {
+        get
+        {
+            var bounds = LoadingBounds;
+            int margin = (int)Math.Ceiling(bounds.Width * (Math.Sqrt(2) - 1) / 2);
+            bounds.Inflate(margin, margin);
+            return bounds;
+        }
+    }
+
+    internal static float LoadingAngle(double elapsedMs)
+    {
+        double cycle = Math.Floor(elapsedMs / LoadingCycleMs);
+        double time = elapsedMs - cycle * LoadingCycleMs;
+        double forward = Turn(time, 420, 1130, 0.40);
+        double recoil = -0.23 * (Turn(time, 150, 420, 0.55) - Turn(time, 420, 620, 0.30));
+        double catchup = 0.15 * (forward - Turn(time, 1130, 1490, 0.26));
+        return (float)((cycle + forward) * 120 + (recoil + catchup) * 180 / Math.PI);
+    }
+
+    private static double Turn(double time, double start, double end, double peak)
+    {
+        if (time <= start) return 0;
+        if (time >= end) return 1;
+        double phase = (time - start) / (end - start);
+        // Integrate the velocity curve so entering, braking, and settling meet smoothly.
+        if (phase <= peak) return phase - peak / Math.PI * Math.Sin(Math.PI * phase / peak);
+        double braking = 1 - peak;
+        return phase + braking / Math.PI * Math.Sin(Math.PI * (phase - peak) / braking);
+    }
+
     private void PaintLoadingIcon(Graphics graphics)
     {
         var bounds = LoadingBounds;
         if (bounds.Width < 16) return;
-        graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
-        float progress = (float)Math.Min(1, loadingClock.Elapsed.TotalMilliseconds / 170);
-        using (var attributes = new ImageAttributes())
+        double elapsed = loadingClock.Elapsed.TotalMilliseconds;
+        float angle = animateLoadingIcon ? LoadingAngle(elapsed) : 0;
+        float opacity = animateLoadingIcon ? (float)Math.Min(1, elapsed / LoadingFadeMs) : 1;
+        var state = graphics.Save();
+        try
         {
-            attributes.SetColorMatrix(new ColorMatrix { Matrix33 = 0.92f * progress });
-            graphics.DrawImage(icon, bounds, 0, 0, icon.Width, icon.Height, GraphicsUnit.Pixel, attributes);
+            graphics.TranslateTransform(bounds.Left + bounds.Width / 2f, bounds.Top + bounds.Height / 2f);
+            graphics.RotateTransform(angle);
+            graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            var destination = new Rectangle(-bounds.Width / 2, -bounds.Height / 2, bounds.Width, bounds.Height);
+            using (var attributes = new ImageAttributes())
+            {
+                attributes.SetColorMatrix(new ColorMatrix { Matrix33 = opacity });
+                graphics.DrawImage(icon, destination, 0, 0, icon.Width, icon.Height, GraphicsUnit.Pixel, attributes);
+            }
         }
+        finally { graphics.Restore(state); }
     }
 
     protected override void Dispose(bool disposing)
@@ -459,16 +528,23 @@ internal sealed class StartupVideo : IDisposable
     private Bitmap nextFrame;
     private Bitmap spareFrame;
 
-    private StartupVideo(string decoder, string path, string format, int width, int height)
+    private StartupVideo(string decoder, string path, string format, int width, int height, bool cropToWindow)
     {
         this.width = width;
         this.height = height;
+        string filter = "fps=24,";
+        if (cropToWindow)
+        {
+            // Crop before scaling so the paint thread can draw a frame at window size.
+            filter += "crop='min(iw,ih*" + width + "/" + height + ")':'min(ih,iw*" + height + "/" + width + ")',";
+        }
+        filter += "scale=" + width + ":" + height + ":flags=bilinear";
         start = new ProcessStartInfo
         {
             FileName = decoder,
             Arguments = "-nostdin -loglevel quiet -threads 2 -filter_threads 1 -stream_loop -1 -re " +
                 "-protocol_whitelist file,pipe -f " + format + " -i \"" + path + "\" -map 0:v:0 -an -sn -dn " +
-                "-vf \"fps=24,scale=" + width + ":" + height + ":flags=bilinear\" -pix_fmt bgr0 -f rawvideo pipe:1",
+                "-vf \"" + filter + "\" -pix_fmt bgr0 -f rawvideo pipe:1",
             UseShellExecute = false,
             CreateNoWindow = true,
             RedirectStandardOutput = true
@@ -505,11 +581,13 @@ internal sealed class StartupVideo : IDisposable
 
         int width = preferences.motionWidth, height = preferences.motionHeight;
         bool cover = preferences.source == "media" && preferences.fitMode == "cover";
+        if (cover && Math.Max(bounds.Width, bounds.Height) <= 2560 && Math.Min(bounds.Width, bounds.Height) >= 2)
+            return new StartupVideo(decoder, path, format, bounds.Width, bounds.Height, true);
         double horizontal = (double)bounds.Width / width, vertical = (double)bounds.Height / height;
         double ratio = Math.Min(1, Math.Min(2560.0 / Math.Max(width, height),
             cover ? Math.Max(horizontal, vertical) : Math.Min(horizontal, vertical)));
         return new StartupVideo(decoder, path, format, Math.Max(2, (int)Math.Round(width * ratio)),
-            Math.Max(2, (int)Math.Round(height * ratio)));
+            Math.Max(2, (int)Math.Round(height * ratio)), false);
     }
 
     internal void Start() { Task.Run((Action)Decode); }

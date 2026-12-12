@@ -64,7 +64,7 @@ Follow these steps in PowerShell.
 
    You can also select **Code → Download ZIP** on GitHub, extract the archive, and open the extracted folder.
 
-2. **Check your installed Codex package.** Install the dependencies only if the command returns exactly one row whose `PackageFullName` matches a row in the compatibility table. If there are zero or multiple rows, or the package name differs, use the official Codex entry in the Windows Start menu until the wallpaper project supports your package.
+2. **Check your installed Codex package.** The command should return exactly one row. The table lists the versions that use the exact-hash fast path. For a trusted but unlisted version, confirm `CompatibilityMode: probe` with the read-only status command below before installing dependencies. If the package cannot be uniquely identified or the status check fails, use the official Codex entry in the Windows Start menu.
 
    ```powershell
    Get-AppxPackage -Name OpenAI.Codex | Select-Object PackageFullName, Version

@@ -158,11 +158,9 @@ async function refreshDefaultProjects() {
 }
 
 async function readWebHtml(path) {
-  const candidate = await dataUrl(path, webHtmlLimitBytes);
-  if (!candidate) return null;
-  const html = Buffer.from(candidate.url.split(",", 2)[1], "base64").toString(
-    "utf8"
-  );
+  const bytes = await readLimitedFile(path, webHtmlLimitBytes);
+  if (!bytes) return null;
+  const html = bytes.toString("utf8");
   // The offline lane cannot execute scripts; offer the author's preview.
   return /<script(?=[\s/>])/i.test(html) ? null : html;
 }
@@ -231,19 +229,24 @@ async function enumerateProjects({
   };
 }
 
-async function dataUrl(path, limit) {
+async function readLimitedFile(path, limit) {
   if (!path) return null;
   try {
     const info = await stat(path);
     if (!info.isFile() || info.size > limit) return null;
-    const bytes = await readFile(path);
-    return {
-      url: `data:${mediaType(path)};base64,${bytes.toString("base64")}`,
-      size: info.size,
-    };
+    return await readFile(path);
   } catch {
     return null;
   }
+}
+
+async function dataUrl(path, limit) {
+  const bytes = await readLimitedFile(path, limit);
+  if (!bytes) return null;
+  return {
+    url: `data:${mediaType(path)};base64,${bytes.toString("base64")}`,
+    size: bytes.length,
+  };
 }
 
 function publicEntry(entry) {
@@ -279,6 +282,7 @@ export async function scanWallpaperLibrary({
   }
 
   const entries = [];
+  let previewsLeft = Math.max(0, previewLimit);
   let assetsLeft = Math.max(0, assetLimit);
   let assetBytesLeft = Math.max(0, assetBudget);
   for (const project of snapshot.projects) {
@@ -288,9 +292,10 @@ export async function scanWallpaperLibrary({
     )
       continue;
     const preview =
-      previewLimit > 0 && (await isPathAllowed(project.previewAbs, snapshot))
+      previewsLeft > 0 && (await isPathAllowed(project.previewAbs, snapshot))
         ? await dataUrl(project.previewAbs, previewLimitBytes)
         : null;
+    if (preview) previewsLeft -= 1;
     const perEntryLimit =
       project.type === "image"
         ? imageLimitBytes
@@ -315,26 +320,19 @@ export async function scanWallpaperLibrary({
     if (project.type === "web") {
       webHtml = await readWebHtml(project.fileAbs);
     }
-    entries.push(
-      publicEntry({
-        ...project,
-        previewDataUrl: preview?.url || null,
-        assetDataUrl: asset?.url || null,
-        webHtml,
-      })
-    );
-  }
-
-  let previewsLeft = Math.max(0, previewLimit);
-  for (const entry of entries) {
-    if (!entry.previewDataUrl) continue;
-    if (previewsLeft-- > 0) continue;
-    entry.previewDataUrl = null;
-    entry.fallback = false;
-    if (entry.type === "scene" && !entry.playable)
-      entry.reason = "scene-unavailable";
-    if (entry.type === "web" && !entry.webHtml)
-      entry.reason = "web-unavailable";
+    const entry = publicEntry({
+      ...project,
+      previewDataUrl: preview?.url || null,
+      assetDataUrl: asset?.url || null,
+      webHtml,
+    });
+    if (previewLimit > 0 && !preview && previewsLeft <= 0) {
+      if (entry.type === "scene" && !entry.playable)
+        entry.reason = "scene-unavailable";
+      if (entry.type === "web" && !entry.webHtml)
+        entry.reason = "web-unavailable";
+    }
+    entries.push(entry);
   }
 
   return {

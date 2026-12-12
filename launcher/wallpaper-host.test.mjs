@@ -131,8 +131,8 @@ test("host closes its socket and lock when Runtime initialization fails", async 
   assert.equal(sockets.size, 0);
 });
 
-for (const staleResult of ["success", "failure"]) {
-  test(`host retries the latest same-id request after a stale ${staleResult}`, async (t) => {
+for (const staleResult of ["success", "failure", "cancelled"]) {
+  test(`host retries only for a newer same-id request (old result: ${staleResult})`, async (t) => {
     const steamRoot = await mkdtemp(
       join(tmpdir(), `codex-wallpaper-flight-${staleResult}-`)
     );
@@ -208,6 +208,8 @@ for (const staleResult of ["success", "failure"]) {
           if (token === "old") {
             oldFinishSeen.resolve();
             await oldRelease.promise;
+            if (staleResult === "cancelled" && events.length === 2)
+              return { result: { value: false } };
             if (staleResult === "failure")
               return {
                 exceptionDetails: {
@@ -252,8 +254,19 @@ for (const staleResult of ["success", "failure"]) {
           request: token,
         }),
       });
-    request("old");
+    if (staleResult === "cancelled") {
+      for (const payload of ["null", '{"type":"toString"}']) {
+        await bindingHandler({ name: "__codexWallpaperHostRequest", payload });
+      }
+    }
+    const first = request("old");
     await oldFinishSeen.promise;
+    if (staleResult === "cancelled") {
+      oldRelease.resolve();
+      await first;
+      assert.deepEqual(events, ["begin:old", "finish:old"]);
+      return;
+    }
     request("new");
     oldRelease.resolve();
     await Promise.race([
@@ -265,7 +278,7 @@ for (const staleResult of ["success", "failure"]) {
         )
       ),
     ]);
-    await new Promise((resolve) => setTimeout(resolve, 25));
+    await first;
     assert.deepEqual(events, [
       "begin:old",
       "finish:old",

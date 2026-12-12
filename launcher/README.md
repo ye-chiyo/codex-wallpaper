@@ -2,7 +2,8 @@
 
 本入口启动官方 Codex，核验实例、版本、日常 profile 和主界面后加入壁纸运行层。候选支持：
 
-- 本地图片和视频导入、切换、默认静音、15/30 FPS 上限及不可见暂停。
+- 本地图片和视频导入、切换。视频默认静音，按源文件节奏播放。
+- Scene 可选 15 FPS、30 FPS 或自定义 1–30 FPS 渲染上限。视频和 Scene 不可见时暂停。
 - Wallpaper Engine 本机壁纸扫描；可见卡片懒加载作者预览，图片/视频/Scene 由隐藏宿主按需分块读取，Scene 使用 WebWallGL 或作者预览降级，Web 使用离线沙箱或预览降级。
 - 可视化壁纸库、收藏、播放列表、定时轮播、暗化/模糊/透明度、声音与快捷键开关。
 - 已注入的同源页面之间同步设置事件，每个页面独立判断可见性。
@@ -24,7 +25,7 @@
 
 桌面入口启动失败时会显示包含原因的 Windows 弹窗。若 Codex 已经运行，壁纸入口不会附加到普通实例；请完全退出 Codex 后重新打开。
 
-桌面「Codex 壁纸」先显示上次壁纸的启动画面。启动层使用 PATH 中的 `ffmpeg.exe` 静音播放受核验的本地 Workshop 视频，或者播放主界面准备好的 Scene 和导入视频片段。片段只包含壁纸画面，按当前选择和适配方式缓存。缺少解码器或片段尚未准备好时使用静态首帧。壁纸停用后直接走原生启动。
+桌面「Codex 壁纸」先显示上次壁纸的启动画面。等待主界面时，中央的原版纯白 GPT 标志以 2 秒为一轮先蓄力再转动，回扣归位后停留 0.66 秒。Windows 关闭动画效果时显示静态标志。主界面就绪后立即开始退场。启动层使用 PATH 中的 `ffmpeg.exe` 静音播放受核验的本地 Workshop 视频，或者播放主界面准备好的 Scene 和导入视频片段。片段只包含壁纸画面，按当前选择和适配方式缓存。缺少解码器或片段尚未准备好时使用静态首帧。壁纸停用后直接走原生启动。
 
 ## 快捷键
 
@@ -55,17 +56,20 @@ powershell.exe -NoProfile -STA -File .\launcher\Start-CodexWallpaper.ps1
 2. 运行上述隐藏启动命令，从专用实例打开同一聊天并确认当前壁纸。
 3. 选择本地图片、视频、代表性 Scene 和离线 Web；调整暗化、模糊、透明度、帧率、音量，并在聊天与变更侧栏间连续切换至少 10 次后返回。
 4. 按 `Alt + Shift + W` 停用壁纸，再按一次恢复；确认当前素材和设置恢复、背景根层与控制层各一份、图片无活动播放器。对持久化为停用且上次选择按需素材的情况再退出/重开一次，确认快捷键恢复后会向真实媒体宿主请求素材，而不是永久停留在渐变。
-5. 如验证登录入口，使用上面的 `-EnableStartup` 后由用户自行注销或重启；确认只复用/生成一个专用主进程且回执一致，完成后立即执行 `-DisableStartup`。
+5. 如验证登录动效，使用下方的 `-EnableStartup -WithStartupPreview` 后由用户自行注销或重启。确认启动画面中央的动画、主界面交接以及唯一的专用主进程。仅为测试启用时，验证后执行 `-DisableStartup`。
 6. 正常退出专用实例，再从原入口启动并执行只读检查；预期普通实例没有项目调试标志或环回监听。
 
 自动 fixture 只覆盖视觉、交互、状态持久化和资源计数，不证明登录后真实 host bind、真实 detached 页面归属、10 次真实切换、注销/重启或原入口自动生效。
 
 ## Windows 登录启动
 
-以下命令只操作当前用户 Startup 文件夹中的 `Codex Wallpaper.lnk`，不会注册服务、计划任务或系统级启动项。入口以隐藏窗口运行现有专用启动器；在有记录证明同一专用实例仍运行时只复用，不重新连接或注入。
+以下命令管理当前用户 Startup 文件夹中的 `Codex Wallpaper.lnk`。带启动画面的模式会将桌面启动器编译到 `%LOCALAPPDATA%\CodexWallpaper\P0b`，从同一专用 PowerShell 入口启动 Codex。已有专用实例通过身份核验时，只复用该实例。冷启动画面需要有效的壁纸缓存，通常在主界面选择壁纸后生成。
 
 ```powershell
-# 启用或幂等更新这一个登录入口
+# 启用带启动画面和中央图标动画的登录入口
+powershell.exe -NoProfile -STA -File .\launcher\Start-CodexWallpaper.ps1 -EnableStartup -WithStartupPreview
+
+# 启用静默登录入口，适合直接进入 Codex
 powershell.exe -NoProfile -STA -File .\launcher\Start-CodexWallpaper.ps1 -EnableStartup
 
 # 查看入口是否指向当前 worktree 的启动器
@@ -75,7 +79,7 @@ powershell.exe -NoProfile -STA -File .\launcher\Start-CodexWallpaper.ps1 -Startu
 powershell.exe -NoProfile -STA -File .\launcher\Start-CodexWallpaper.ps1 -DisableStartup
 ```
 
-无人值守启动的回执保存在 `%LOCALAPPDATA%\CodexWallpaper\P0b`。`Outcome` 为 `wallpaper-ready` 时，回执包含通过核验的主页面、`Wallpaper.hostReady`、候选哈希和监督进程 PID。壁纸偏好为停用时，`Wallpaper.state` 可以是 `disabled`。专用会话标记只有在宿主就绪后才写入。重复启动时，标记必须与运行中主进程的 PID、创建时间、端口和环回监听归属一致。若专用启动已核验主界面但注入失败，或成功回执对应的宿主随后消失，后续入口会先用本地回执、PID、创建时间、端口、日常 profile 和环回监听归属精确匹配该实例，再只重试监督握手；任一条件不匹配时仍保持原界面并拒绝接入。
+`-StartupStatus` 中的 `StartupPreview: true` 表示当前快捷方式指向带动画的桌面启动器。无人值守启动的回执保存在 `%LOCALAPPDATA%\CodexWallpaper\P0b`。`Outcome` 为 `wallpaper-ready` 时，回执包含通过核验的主页面、`Wallpaper.hostReady`、候选哈希和监督进程 PID。壁纸偏好为停用时，`Wallpaper.state` 可以是 `disabled`。专用会话标记只有在宿主就绪后才写入。重复启动时，标记必须与运行中主进程的 PID、创建时间、端口和环回监听归属一致。若专用启动已核验主界面但注入失败，或成功回执对应的宿主随后消失，后续入口会先用本地回执、PID、创建时间、端口、日常 profile 和环回监听归属精确匹配该实例，再只重试监督握手；任一条件不匹配时仍保持原界面并拒绝接入。
 
 ## 手动验收
 

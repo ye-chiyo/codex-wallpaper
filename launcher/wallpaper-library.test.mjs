@@ -200,6 +200,20 @@ test("scans local Wallpaper Engine projects without exposing paths", async (t) =
     }
   );
   const webOptions = { installDir, libraryDirs: [libraryDir] };
+  const limited = await scanWallpaperLibrary({
+    ...webOptions,
+    assetLimit: 0,
+    previewLimit: 1,
+    previewLimitBytes: 4,
+  });
+  assert.deepEqual(
+    limited.entries.filter((item) => item.fallback).map((item) => item.id),
+    ["9002"]
+  );
+  assert.equal(
+    limited.entries.find((item) => item.id === "script-web").reason,
+    "web-unavailable"
+  );
   const scriptWeb = (await scanWallpaperLibrary(webOptions)).entries.find(
     (entry) => entry.id === "script-web"
   );
