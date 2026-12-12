@@ -177,7 +177,7 @@ function mediaReason(
   return playable ? null : fallbackReason;
 }
 
-async function enumerateProjects({
+export async function enumerateProjects({
   installDir = null,
   libraryDirs = null,
 } = {}) {
