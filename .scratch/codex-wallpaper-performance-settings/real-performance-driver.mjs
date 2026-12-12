@@ -106,28 +106,18 @@ async function choose(page, entry) {
   );
 }
 
-async function setBalanced(page) {
+async function setSceneFps(page, fps) {
   await evaluate(
     page,
     `(() => {
-      const select = document.querySelector(${JSON.stringify(
-        `${controlsSelector} [data-playback-profile]`
+      const input = document.querySelector(${JSON.stringify(
+        `${controlsSelector} [data-setting="fps"]`
       )});
-      select.value = "balanced";
-      select.dispatchEvent(new Event("change", { bubbles: true }));
-    })()`
-  );
-}
-
-async function setPerformance(page) {
-  await evaluate(
-    page,
-    `(() => {
-      const select = document.querySelector(${JSON.stringify(
-        `${controlsSelector} [data-playback-profile]`
-      )});
-      select.value = "performance";
-      select.dispatchEvent(new Event("change", { bubbles: true }));
+      input.value = ${fps};
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+      const pause = input.closest("[data-panel-region]").querySelector("[data-setting='pauseWhenHidden']");
+      if (!pause.checked) pause.click();
     })()`
   );
 }
@@ -286,7 +276,6 @@ export async function runPerformanceMatrix({
               durationSeconds: 60,
               repeats: 3,
               visibility: "hidden",
-              profile: "balanced",
             },
           ]
         : [
@@ -296,7 +285,6 @@ export async function runPerformanceMatrix({
               durationSeconds: 60,
               repeats: 3,
               visibility: "visible",
-              profile: "balanced",
             },
             {
               key: "scene-balanced-3x60",
@@ -304,7 +292,6 @@ export async function runPerformanceMatrix({
               durationSeconds: 60,
               repeats: 3,
               visibility: "visible",
-              profile: "balanced",
             },
             {
               key: "image-balanced-3x20",
@@ -312,7 +299,6 @@ export async function runPerformanceMatrix({
               durationSeconds: 20,
               repeats: 3,
               visibility: "visible",
-              profile: "balanced",
             },
             {
               key: "scene-performance-3x60",
@@ -320,7 +306,6 @@ export async function runPerformanceMatrix({
               durationSeconds: 60,
               repeats: 3,
               visibility: "visible",
-              profile: "performance",
               lowerQuality: true,
             },
             {
@@ -341,9 +326,9 @@ export async function runPerformanceMatrix({
     changed = true;
     for (const definition of selected) {
       if (definition.media) {
-        if (definition.profile === "performance") await setPerformance(page);
-        else await setBalanced(page);
         const settleMilliseconds = await choose(page, definition.media);
+        if (definition.media === media.scene)
+          await setSceneFps(page, definition.lowerQuality ? 15 : 30);
         if (mode === "hidden") {
           await evaluate(
             page,
@@ -386,8 +371,9 @@ export async function runPerformanceMatrix({
             sample.mainRenderer?.id === run.mainRendererId &&
             (definition.media
               ? sample.state.state?.activeId === definition.media.id &&
-                sample.state.state?.fpsCap ===
-                  (definition.lowerQuality ? 15 : 30) &&
+                (definition.media !== media.scene ||
+                  sample.state.state?.fpsCap ===
+                    (definition.lowerQuality ? 15 : 30)) &&
                 sample.state.state?.state === "enabled"
               : sample.state.state?.state === "disabled" && !sample.state.media)
         )

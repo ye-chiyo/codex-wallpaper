@@ -1239,6 +1239,201 @@ async function startRuntimeFixture(t, payload, fixture = null) {
   return { ...page, options };
 }
 
+test("Wallpaper Engine imports and follows only mapped settings until switched off", async (t) => {
+  const steam = await mkdtemp(join(tmpdir(), "we-sync-"));
+  const install = join(steam, "steamapps", "common", "wallpaper_engine");
+  const previous = process.env.DSH_WE_STEAM_ROOT;
+  t.after(async () => {
+    if (previous === undefined) delete process.env.DSH_WE_STEAM_ROOT;
+    else process.env.DSH_WE_STEAM_ROOT = previous;
+    await rm(steam, { recursive: true, force: true, maxRetries: 5 });
+  });
+  await mkdir(join(install, "distribution"), { recursive: true });
+  await writeFile(join(install, "distribution", "version.json"), "{}");
+  const items = [];
+  const library = [];
+  for (const id of ["one", "two"]) {
+    const dir = join(steam, "steamapps", "workshop", "content", "431960", id);
+    await mkdir(dir, { recursive: true });
+    const file = join(dir, "clip.mp4");
+    await writeFile(file, Buffer.from(tinyMp4, "base64"));
+    await writeFile(
+      join(dir, "project.json"),
+      JSON.stringify({ type: "video", title: id, file: "clip.mp4" })
+    );
+    items.push(file);
+    library.push({
+      id,
+      type: "video",
+      title: id,
+      playable: true,
+      assetDataUrl: "data:video/mp4;base64," + tinyMp4,
+    });
+  }
+  process.env.DSH_WE_STEAM_ROOT = steam;
+  const path = join(install, "config.json");
+  const change = (i, rate) =>
+    writeFile(
+      path,
+      JSON.stringify({
+        user: {
+          general: {
+            defaultproperties: { volume: 0 },
+            wpresets: {
+              [items[0]]: {
+                presets: [
+                  { name: "Slow", properties: { rate: 50, path: steam } },
+                  { name: "Fast", properties: { rate: 200 } },
+                ],
+              },
+              [items[1]]: {
+                presets: [{ name: "Slow", properties: { rate: 75 } }],
+              },
+              unknown: {
+                presets: [{ name: "Ignore", properties: { rate: 100 } }],
+              },
+            },
+            wallpaperconfig: {
+              selectedwallpapers: {
+                Monitor0: {
+                  file: items[i],
+                  playlist: {
+                    items: [...items, "unknown"],
+                    settings: { mode: "timer", delay: 60, order: "random" },
+                  },
+                },
+              },
+            },
+          },
+          wproperties: {
+            [items[i]]: {
+              Monitor0: {
+                rate,
+                alignmentx: 65,
+                alignmentz: 110,
+                wec_e: true,
+                wec_sa: 35,
+                secret: steam,
+              },
+            },
+          },
+        },
+      })
+    );
+  await change(0, 150);
+  const payload = { library };
+  const fixture = await startHtmlFixture("<!doctype html><body></body>");
+  const { port, options } = await startRuntimeFixture(t, payload, fixture);
+  const session = await openMainPageSession(port, options.page, true);
+  const source = runtimeSource(payload, true);
+  const host = await attachWallpaperHost({
+    port,
+    session,
+    page: options.page,
+    source,
+  });
+  const run = (expression) => sessionEvaluate(session, expression);
+  try {
+    await run(source);
+    const click = (selector) =>
+      run(`document.querySelector('${selector}').click()`);
+    const read =
+      "JSON.parse(localStorage.getItem('codex-wallpaper-p1-config'))";
+    const video = `document.querySelector('#${rootId} .media:not(.staged) video')`;
+    const expect = (id, rate) =>
+      waitForCondition(
+        () =>
+          run(
+            `${read}?.active.id==='${id}' && ${video}?.playbackRate===${rate}`
+          ),
+        4000,
+        "missing sync " + id
+      );
+    await run(toggleSettings);
+    await waitForCondition(
+      () =>
+        run(`(() => {
+      const button = document.querySelector("[data-we-import]");
+      const rect = button.getBoundingClientRect();
+      return document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2) === button;
+    })()`),
+      2000,
+      "import button is not visible on the library page"
+    );
+    await click("[data-we-import]");
+    await expect("one", 1.5);
+    const config = await run(read);
+    assert.equal(config.settings.rotationMinutes, 1);
+    assert.equal(config.engineRandom, true);
+    assert.equal(config.playlist.length, 2);
+    assert.equal(
+      JSON.stringify(config).includes(steam.split("\\").at(-1)),
+      false
+    );
+    assert.equal(await run(video + ".style.objectPosition"), "65% 50%");
+    assert.match(await run(video + ".style.filter"), /saturate/);
+    await click(".engine-sync summary");
+    const picker = "document.querySelector('[data-we-preset]')";
+    await waitForCondition(
+      () => run(picker + ".length === 4"),
+      3000,
+      "named presets"
+    );
+    assert.equal(await run(picker + ".value"), "");
+    await run(picker + ".selectedIndex = 1");
+    await click("[data-we-import]");
+    await expect("one", 0.5);
+    assert.equal(await run(picker + ".value"), "");
+    assert.equal(await run(read + ".engineProperties.one.path"), undefined);
+    await run(picker + ".selectedIndex = 3");
+    await click("[data-we-import]");
+    await expect("two", 0.75);
+    await click("[data-we-import]");
+    await expect("one", 1.5);
+    await click('[data-we="auto"]');
+    await waitForCondition(
+      () =>
+        run(
+          "document.querySelector('[data-we-status]').textContent.includes('自动同步已开启')"
+        ),
+      3000,
+      "auto"
+    );
+    await writeFile(path, "{");
+    await waitForCondition(
+      () =>
+        run(
+          "document.querySelector('[data-we-status]').textContent.includes('已保留')"
+        ),
+      3000,
+      "invalid config"
+    );
+    await expect("one", 1.5);
+    await change(1, 75);
+    await expect("two", 0.75);
+    await run("globalThis.__codexWallpaperApi.disable()");
+    await change(0, 125);
+    await delay(450);
+    assert.equal(await run(read + ".active.id"), "two");
+    await run("globalThis.__codexWallpaperApi.enable()");
+    await expect("one", 1.25);
+    await click('[data-we="auto"]');
+    await change(1, 100);
+    await delay(450);
+    await expect("one", 1.25);
+    await click('[data-we="rate"]');
+    await click('[data-we="list"]');
+    await click("[data-we-import]");
+    await expect("two", 1);
+    assert.deepEqual((await run(read)).playlist, config.playlist);
+    await change(0, 50);
+    await click("[data-we-import]");
+    await expect("one", 1.25);
+  } finally {
+    await host.stop();
+  }
+});
+
 async function startSameOriginRuntimePeer(
   port,
   options,
@@ -4509,7 +4704,6 @@ test("same-origin storage event updates settings without rebuilding cards or med
           playlistSummary:
             controls.querySelector(".playlist-summary").textContent,
           stateFps: globalThis.__codexWallpaperApi.state().fpsCap,
-          profile: controls.querySelector("[data-playback-profile]").value,
           opacityValue: [...controls.querySelectorAll(".range")]
             .find(
               (range) => range.querySelector("span")?.textContent === "不透明度"
@@ -4540,7 +4734,6 @@ test("same-origin storage event updates settings without rebuilding cards or med
       queueLabel: "移除轮播",
       playlistSummary: "轮播：Fixture Video · Fixture Image",
       stateFps: 15,
-      profile: "custom",
       opacityValue: "73",
     }
   );
@@ -5288,7 +5481,7 @@ test("late Web preview commits when that Web item is already current", async (t)
   );
 });
 
-test("playback profiles and capability controls apply without replacing media", async (t) => {
+test("Scene frame limit and playback controls apply without replacing media", async (t) => {
   const image =
     "data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='9'%3E%3Crect width='16' height='9' fill='%235d32b8'/%3E%3C/svg%3E";
   const { fixture, port, options } = await startRuntimeFixture(t, {
@@ -5408,9 +5601,8 @@ test("playback profiles and capability controls apply without replacing media", 
       panel.querySelector("[data-panel-page='playback']").click();
 
       const initial = {
-        profile: panel.querySelector("[data-playback-profile]").value,
-        summary: panel.querySelector("[data-performance-summary]").textContent,
-        tradeoff: panel.querySelector("[data-performance-tradeoff]").textContent,
+        hasProfile: Boolean(panel.querySelector("[data-playback-profile]")),
+        title: panel.querySelector("[data-panel-page=playback]").textContent,
         capability: panel.querySelector("[data-playback-capability]").textContent,
         fpsControl: Boolean(panel.querySelector("[data-setting='fps']")),
         audioDisabled: panel.querySelector("[data-setting='volume']").disabled && panel.querySelector("[data-setting='muted']").disabled,
@@ -5459,32 +5651,18 @@ test("playback profiles and capability controls apply without replacing media", 
         capability: panel.querySelector("[data-playback-capability]").textContent
       };
 
-      const profile = panel.querySelector("[data-playback-profile]");
-      profile.value = "performance";
-      profile.dispatchEvent(new Event("change", { bubbles: true }));
-      const priority = {
-        stateFps: globalThis.__codexWallpaperApi.state().fpsCap,
-        profile: panel.querySelector("[data-playback-profile]").value,
-        summary: panel.querySelector("[data-performance-summary]").textContent,
-        tradeoff: panel.querySelector("[data-performance-tradeoff]").textContent,
-        mediaSame: root.querySelector(".media:not(.staged)") === videoMedia
-      };
-
       await selectMedia(
         "fixture-scene",
         () => Boolean(root.querySelector(".media:not(.staged) .scene-host.ready"))
       );
-      const sceneFpsFromProfile = globalThis.__t05SceneFps;
+      const initialSceneFps = globalThis.__t05SceneFps;
       const fps = panel.querySelector("[data-setting='fps']");
       fps.value = "24";
       fps.dispatchEvent(new Event("input", { bubbles: true }));
       fps.dispatchEvent(new Event("change", { bubbles: true }));
       const custom = {
-        profile: panel.querySelector("[data-playback-profile]").value,
         fps: fps.value,
         sceneFps: globalThis.__t05SceneFps,
-        summary: panel.querySelector("[data-performance-summary]").textContent,
-        tradeoff: panel.querySelector("[data-performance-tradeoff]").textContent
       };
 
       globalThis.__t05ScenePaused = false;
@@ -5522,16 +5700,6 @@ test("playback profiles and capability controls apply without replacing media", 
         paused: globalThis.__t05ScenePaused,
         resumed: globalThis.__t05SceneResumed
       };
-      const directProfile = panel.querySelector("[data-playback-profile]");
-      directProfile.value = "balanced";
-      directProfile.dispatchEvent(new Event("change", { bubbles: true }));
-      directProfile.value = "custom";
-      directProfile.dispatchEvent(new Event("change", { bubbles: true }));
-      const directCustom = {
-        profile: panel.querySelector("[data-playback-profile]").value,
-        fps: globalThis.__codexWallpaperApi.state().fpsCap
-      };
-
       await selectMedia(
         "fixture-image",
         () => Boolean(root.querySelector(".media:not(.staged) img"))
@@ -5586,7 +5754,6 @@ test("playback profiles and capability controls apply without replacing media", 
       await new Promise((resolve) => setTimeout(resolve, 30));
       const crossWindow = {
         mediaSame: root.querySelector(".media:not(.staged)") === syncedMedia,
-        profile: panel.querySelector("[data-playback-profile]").value,
         volume: panel.querySelector("[data-setting='volume']").value,
         muted: panel.querySelector("[data-setting='muted']").checked,
         pauseWhenHidden: panel.querySelector(
@@ -5600,7 +5767,6 @@ test("playback profiles and capability controls apply without replacing media", 
         localStorage.getItem("codex-wallpaper-p1-config")
       ).settings;
       const reopened = {
-        profile: panel.querySelector("[data-playback-profile]").value,
         fps: panel.querySelector("[data-setting='fps']")?.value ?? null,
         volume: panel.querySelector("[data-setting='volume']").value,
         saved: {
@@ -5614,12 +5780,10 @@ test("playback profiles and capability controls apply without replacing media", 
       return {
         initial,
         videoControls,
-        priority,
-        sceneFpsFromProfile,
+        initialSceneFps,
         custom,
         pauseEnabled,
         pauseDisabled,
-        directCustom,
         imageCapability,
         webCapability,
         crossWindow,
@@ -5631,9 +5795,8 @@ test("playback profiles and capability controls apply without replacing media", 
 
   assert.deepEqual(result, {
     initial: {
-      profile: "balanced",
-      summary: "当前图片不使用帧率；已保存 Scene 上限 30 FPS · 不可见时暂停",
-      tradeoff: "取舍：保留现有 30 FPS 上限，优先画面连续性。",
+      hasProfile: false,
+      title: "播放设置",
       capability: "图片稳定显示后不持续绘制；帧率不适用。",
       fpsControl: false,
       audioDisabled: true,
@@ -5645,31 +5808,15 @@ test("playback profiles and capability controls apply without replacing media", 
       unmutedByVolume: true,
       muteRoundTrip: true,
       fpsControl: false,
-      capability:
-        "视频按源文件解码并直接合成；性能档限制 Scene 上限，不伪造视频绘制帧率。",
+      capability: "视频按源文件的帧率播放。",
     },
-    priority: {
-      stateFps: 15,
-      profile: "performance",
-      summary: "当前视频按源播放；已保存 Scene 上限 15 FPS · 不可见时暂停",
-      tradeoff:
-        "取舍：降低 Scene 绘制上限以减少渲染活动，画面连续性可能低于 30 FPS。",
-      mediaSame: true,
-    },
-    sceneFpsFromProfile: 15,
+    initialSceneFps: 30,
     custom: {
-      profile: "custom",
       fps: "24",
       sceneFps: 24,
-      summary: "参数：Scene 上限 24 FPS · 不可见时暂停",
-      tradeoff: "取舍：使用手动参数组合，不再自动套用命名档位。",
     },
     pauseEnabled: { paused: true, resumed: true },
     pauseDisabled: { paused: false, resumed: true },
-    directCustom: {
-      profile: "custom",
-      fps: 30,
-    },
     imageCapability: {
       fpsControl: false,
       audioDisabled: true,
@@ -5682,13 +5829,11 @@ test("playback profiles and capability controls apply without replacing media", 
     },
     crossWindow: {
       mediaSame: true,
-      profile: "performance",
       volume: "35",
       muted: false,
       pauseWhenHidden: true,
     },
     reopened: {
-      profile: "performance",
       fps: null,
       volume: "35",
       saved: {
@@ -5739,7 +5884,7 @@ test("Codex form resets leave wallpaper settings controls visible and operable",
   );
   assert.equal(
     await evaluate(
-      'getComputedStyle(document.querySelector("[data-playback-profile]")).appearance'
+      'getComputedStyle(document.querySelector("[data-we-preset]")).appearance'
     ),
     "auto"
   );
@@ -6276,7 +6421,7 @@ test("appearance controls update wallpaper and surface layers without reloading 
     clearLeft: { left: 0, frame: 0, chat: 0.14 },
     restoredLeft: { left: 0.55, frame: 0, chat: 0.14 },
     allClear: {
-      zones: [0, 0, 0, 0, 0, 0, 0],
+      zones: [0, 0, 0, 0, 0, 0, 0.55],
       frameColor: 0,
       frameImage: "none",
       backingColor: 0,
@@ -6291,13 +6436,13 @@ test("appearance controls update wallpaper and surface layers without reloading 
       panelFilter: "none",
     },
     oneAtATime: [
-      [0.4, 0, 0, 0, 0, 0, 0],
-      [0, 0.4, 0, 0, 0, 0, 0],
-      [0, 0, 0.4, 0.4, 0, 0, 0],
-      [0, 0, 0, 0, 0.4, 0.4, 0],
+      [0.4, 0, 0, 0, 0, 0, 0.55],
+      [0, 0.4, 0, 0, 0, 0, 0.55],
+      [0, 0, 0.4, 0.4, 0, 0, 0.55],
+      [0, 0, 0, 0, 0.4, 0.4, 0.55],
     ],
     pinnedTreeClips: [28, 43],
-    defaults: [0.14, 0.55, 0.55, 0.55, 0, 0, 0],
+    defaults: [0.14, 0.55, 0.55, 0.55, 0, 0, 0.55],
     settingsOnlyBlur: ["blur(8px)", "none", "none", "none"],
     chatOnlyBlur: ["none", "blur(12px)", "none", "none"],
     chatBlurMatchesLayout: true,
@@ -6353,7 +6498,7 @@ test("appearance controls update wallpaper and surface layers without reloading 
       fit: "contain",
       chatOverride: 0.44,
       projectBlur: "blur(14px)",
-      settingsOverride: 0,
+      settingsOverride: 0.55,
     },
     settingsCanvasUnchanged: true,
   });
@@ -6399,7 +6544,7 @@ test("appearance controls update wallpaper and surface layers without reloading 
     sidebarReadability: "60",
     chatBlur: "16",
     rightBlur: "20",
-    settingsOverride: 0,
+    settingsOverride: 0.55,
   });
 });
 
@@ -6959,7 +7104,6 @@ test("settings presets import export migration and scoped resets form a complete
         fitMode: panel.querySelector("[data-setting='fitMode']").value,
         sidebarReadability:
           panel.querySelector("[data-surface-override-value='sidebar']").value,
-        profile: panel.querySelector("[data-playback-profile]").value
       };
 
       const dim = panel.querySelector("[data-setting='dim']");
@@ -7010,8 +7154,8 @@ test("settings presets import export migration and scoped resets form a complete
       );
       const customAfterEdit = {
         dim: afterRemoteEdit.settings.dim,
+        legacyField: "performanceProfile" in afterRemoteEdit.settings,
         activePresetId: afterRemoteEdit.activePresetId,
-        profile: afterRemoteEdit.settings.performanceProfile
       };
 
       recovery
@@ -7202,8 +7346,7 @@ test("settings presets import export migration and scoped resets form a complete
           break;
         await new Promise((resolve) => setTimeout(resolve, 25));
       }
-      const normalizedProfile = {
-        profile: panel.querySelector("[data-playback-profile]").value,
+      const legacySettings = {
         fps: globalThis.__codexWallpaperApi.state().fpsCap,
         status: recovery.querySelector("[data-settings-status]").textContent
       };
@@ -7224,7 +7367,6 @@ test("settings presets import export migration and scoped resets form a complete
       const playbackReset = {
         volume: panel.querySelector("[data-setting='volume']").value,
         fps: globalThis.__codexWallpaperApi.state().fpsCap,
-        profile: panel.querySelector("[data-playback-profile]").value
       };
       recovery.querySelector("[data-reset-group='all']").click();
       const allReset = {
@@ -7289,7 +7431,7 @@ test("settings presets import export migration and scoped resets form a complete
         importedReopened,
         invalid,
         invalidRange,
-        normalizedProfile,
+        legacySettings,
         appearanceReset,
         playbackReset,
         allReset,
@@ -7306,7 +7448,6 @@ test("settings presets import export migration and scoped resets form a complete
     playlist: "轮播：Fixture Image",
     fitMode: "cover",
     sidebarReadability: "72",
-    profile: "custom",
   });
   assert.equal(result.savedPreset.id, "night");
   assert.equal(result.savedPreset.name, "Night");
@@ -7315,9 +7456,9 @@ test("settings presets import export migration and scoped resets form a complete
   assert.equal(result.savedPreset.settings.rightBlur, 12);
   assert.equal(result.savedPreset.settings.volume, 45);
   assert.deepEqual(result.customAfterEdit, {
+    legacyField: false,
     dim: 50,
     activePresetId: null,
-    profile: "custom",
   });
   assert.deepEqual(result.applied, {
     dim: "33",
@@ -7363,8 +7504,7 @@ test("settings presets import export migration and scoped resets form a complete
   assert.match(result.invalid.status, /^导入失败：/);
   assert.equal(result.invalidRange.unchanged, true);
   assert.match(result.invalidRange.status, /^导入失败：/);
-  assert.deepEqual(result.normalizedProfile, {
-    profile: "custom",
+  assert.deepEqual(result.legacySettings, {
     fps: 17,
     status: "设置已导入",
   });
@@ -7380,7 +7520,6 @@ test("settings presets import export migration and scoped resets form a complete
   assert.deepEqual(result.playbackReset, {
     volume: "0",
     fps: 30,
-    profile: "balanced",
   });
   assert.deepEqual(result.allReset, {
     dim: "18",
@@ -9621,7 +9760,6 @@ test("static background is single, removable and persists disabled", async (t) =
         volume: 0,
         muted: true,
         rotationMinutes: 0,
-        performanceProfile: "custom",
         pauseWhenHidden: true,
       },
       selectedCard: "true",
@@ -9762,7 +9900,6 @@ test("static background is single, removable and persists disabled", async (t) =
         volume: 0,
         muted: true,
         rotationMinutes: 0,
-        performanceProfile: "custom",
         pauseWhenHidden: true,
       },
       roots: 0,

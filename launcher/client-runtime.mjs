@@ -80,7 +80,7 @@ function createRuntimeStyles(rootId, controlsId) {
         --panel-control: color-mix(in srgb, var(--panel-glass) 93%, currentColor);
         --panel-selected: color-mix(in srgb, var(--panel-control) 83%, var(--panel-accent));
         box-sizing: border-box;
-        position: fixed; z-index: 2147483647; width: min(448px, calc(100% - 28px)); overflow: hidden; border: 1px solid var(--codex-wallpaper-line-strong); border-radius: var(--codex-wallpaper-radius); background-color: color-mix(in srgb, var(--panel-glass) var(--codex-wallpaper-settings-glass-opacity), transparent); backdrop-filter: var(--codex-wallpaper-settings-blur); box-shadow: var(--codex-wallpaper-shadow); pointer-events: auto; display: none;
+        position: fixed; z-index: 2147483647; width: min(552px, calc(100% - 28px)); overflow: hidden; border: 1px solid var(--codex-wallpaper-line-strong); border-radius: var(--codex-wallpaper-radius); background-color: color-mix(in srgb, var(--panel-glass) 55%, transparent); backdrop-filter: var(--codex-wallpaper-settings-blur); box-shadow: var(--codex-wallpaper-shadow); pointer-events: auto; display: none;
         inset: auto 14px 14px auto;
         height: min(80vh, 760px, calc(100% - 28px));
       }
@@ -93,42 +93,67 @@ function createRuntimeStyles(rootId, controlsId) {
         place-self: end;
       }
       #${controlsId} :is(.panel-navigation, .panel-content) { scrollbar-width: thin; scrollbar-gutter: stable; }
-      #${controlsId} .panel-navigation { overflow: hidden; padding: 12px var(--panel-inset) 0; border-bottom: 1px solid var(--codex-wallpaper-line-strong); }
-      #${controlsId} .panel-content { overflow: auto; overscroll-behavior: contain; scroll-padding-block: 12px; }
-      #${controlsId} .panel-navigation header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 6px; }
+      #${controlsId} .panel-navigation { overflow: hidden; padding: 10px var(--panel-inset) 0; }
+      #${controlsId} .panel-content { overflow: auto; overflow-x: hidden; overscroll-behavior: contain; scroll-padding-block: 12px; }
+      #${controlsId} .panel-navigation header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
       #${controlsId} .panel-navigation h2 { margin: 0; font-size: 18px; font-weight: 650; }
       #${controlsId} .panel-navigation .panel-close { display: grid; place-items: center; width: 32px; padding: 0; border-color: transparent; background-color: transparent; }
       #${controlsId} .panel-navigation .panel-close:hover { background-color: var(--codex-wallpaper-settings-control); }
-      #${controlsId} .panel-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-      #${controlsId} .panel-tabs button { min-width: 0; padding: 8px 4px; border: 0; border-radius: 6px 6px 0 0; background: transparent; color: var(--panel-muted); font-weight: 550; }
+      #${controlsId} .panel-tabs { position: relative; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px; padding: 3px; border-radius: 11px; background: color-mix(in srgb, currentColor 7%, transparent); }
+      #${controlsId} .panel-tabs button { z-index: 1; min-width: 0; padding: 5px 4px; border: 0; border-radius: 8px; background: transparent; color: var(--panel-muted); font-weight: 550; }
       #${controlsId} .panel-tabs button:hover { background: var(--codex-wallpaper-settings-control); color: inherit; }
       #${controlsId} .panel-tabs button:focus-visible { outline-offset: -3px; }
-      #${controlsId} .panel-tabs button[aria-selected='true'] { box-shadow: inset 0 -2px var(--panel-accent); background: var(--panel-selected); color: inherit; font-weight: 650; }
+      #${controlsId} .panel-tabs button[aria-selected='true'] { background: transparent; color: inherit; font-weight: 650; }
+      #${controlsId} .panel-tabs::before {
+        content: ""; position: absolute; grid-area: 1 / 1 / 2 / 2; inset: 0; border-radius: 8px;
+        box-shadow: 0 1px 4px #0002; background: color-mix(in srgb, var(--panel-control) 87%, currentColor);
+        transform: translateX(calc(var(--tab-index, 0) * (100% + 3px)));
+      }
+      @keyframes codex-wallpaper-panel-in { from { opacity: 0; transform: scale(.985); } }
+      @keyframes codex-wallpaper-page-in { from { opacity: .35; transform: translateX(var(--page-offset, 0px)); } }
+      @keyframes codex-wallpaper-disc { to { rotate: 1turn; } }
+      @media (prefers-reduced-motion: no-preference) {
+        #${controlsId} .panel { --motion-ease: cubic-bezier(.2,.75,.25,1); }
+        #${controlsId} .panel.open { transform-origin: bottom right; animation: codex-wallpaper-panel-in 180ms var(--motion-ease); }
+        #${controlsId} .panel-tabs::before { transition: transform 220ms var(--motion-ease); }
+        #${controlsId} .panel-region:not([hidden]) .panel-region-body { animation: codex-wallpaper-page-in 200ms var(--motion-ease); }
+        #${controlsId} .thumb :is(img, video) { transition: transform 300ms var(--motion-ease); }
+        #${controlsId} .card:is(:hover, :focus-within) .thumb :is(img, video) { transform: scale(1.06); }
+        #${controlsId} .current-wallpaper :is(img, canvas) { animation: codex-wallpaper-disc 14s linear infinite paused; transition: scale 180ms ease; }
+        #${controlsId} .current-wallpaper:hover :is(img, canvas) { animation-play-state: running; scale: 1.06; }
+        #${controlsId} .panel :is(button, .panel-file) { transition: background-color 140ms ease, opacity 150ms ease, scale 120ms ease; }
+        #${controlsId} .panel .card-icon:hover { scale: 1.1; }
+        #${controlsId} .panel button:enabled:active:not([data-entry-action='use']), #${controlsId} .panel .panel-file:active { scale: .96; }
+        #${controlsId} .panel input[type='range']::-webkit-slider-thumb { transition: scale 150ms ease; }
+        #${controlsId} .panel input[type='range']:enabled:hover::-webkit-slider-thumb { scale: 1.15; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #${controlsId} .panel :is(button, .panel-file) { transition: none; }
+      }
       #${controlsId} .panel-region[hidden] { display: none; }
-      #${controlsId} .panel-region-body { display: grid; gap: 16px; padding: 16px var(--panel-inset) 20px; }
+      #${controlsId} .panel-region-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 16px var(--panel-inset) 20px; }
       #${controlsId} .settings-group, #${controlsId} .preset-section { display: grid; gap: 8px; min-width: 0; }
       #${controlsId} .settings-group + .settings-group, #${controlsId} .preset-section, #${controlsId} .preset-section > .settings-group { border-top: 1px solid var(--codex-wallpaper-line-strong); padding-top: 14px; }
-      #${controlsId} .panel-region-body h3 { margin: 0 0 2px; font-size: 14px; font-weight: 650; }
+      #${controlsId} .panel-region-body h3 { margin: 0 0 4px; font-size: 15px; font-weight: 650; }
       #${controlsId} .panel-file { position: relative; display: grid; align-items: center; box-sizing: border-box; text-align: center; }
       #${controlsId} .panel-file input { position: absolute; width: 1px; height: 1px; margin: 0; clip-path: inset(50%); }
       #${controlsId} .panel [data-panel-region='library'] .panel-region-body { gap: 10px; }
+      #${controlsId} .engine-sync { display: grid; grid-template-columns: 1fr auto; align-items: start; gap: 6px; }
+      #${controlsId} .engine-sync summary { cursor: pointer; font-size: 13px; padding: 6px 80px 6px 0; }
+      #${controlsId} .engine-sync details, #${controlsId} [data-we-status] { grid-column: 1 / -1; }
+      #${controlsId} .engine-sync details { grid-row: 1; }
+      #${controlsId} .engine-sync [data-we-import] { grid-area: 1 / 2; z-index: 1; }
+      #${controlsId} [data-we-status]:empty { display: none; }
+      #${controlsId} .engine-sync .settings-group { padding: 10px 0; font-size: 13px; }
       #${controlsId} .library-filters { display: grid; grid-template-columns: minmax(0, 1fr) 96px max-content; gap: 7px; }
       #${controlsId} .library-filter { display: flex; align-items: center; gap: 6px; font-size: 12px; cursor: pointer; }
-      #${controlsId} .current-wallpaper { display: grid; gap: 8px; overflow: hidden; border-radius: 12px; padding: 8px; background: var(--panel-selected); }
-      #${controlsId} .current-wallpaper :is(img, canvas) { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: contain; border-radius: 6px; background: var(--panel-control); }
-      #${controlsId} .current-wallpaper :is(img, canvas)[hidden], #${controlsId} .current-wallpaper small[hidden] { display: none; }
-      #${controlsId} .current-wallpaper:has(img[data-cover]:not([hidden])) { grid-template-columns: 64px minmax(0, 1fr); align-items: center; }
+      #${controlsId} .current-wallpaper { display: flex; align-items: center; gap: 12px; min-width: 0; }
+      #${controlsId} .current-wallpaper :is(img, canvas):not([hidden]) { width: 52px; height: 52px; object-fit: cover; border-radius: 50%; flex: none; }
       #${controlsId} .current-wallpaper-description, #${controlsId} .wallpaper-picture-heading { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
       #${controlsId} [data-current-wallpaper-title] { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      #${controlsId} .current-wallpaper-description { flex-wrap: wrap; row-gap: 2px; }
-      #${controlsId} .current-wallpaper-description span { flex: 0 0 auto; }
-      #${controlsId} .current-wallpaper-description strong { flex: 1 1 10rem; font-size: 14px; }
-      #${controlsId} .current-wallpaper-description small { flex: 0 0 100%; color: var(--panel-muted); font-size: 12px; }
-      #${controlsId} .current-wallpaper.has-preview { position: relative; isolation: isolate; height: 144px; box-sizing: border-box; align-content: end; padding: 10px 12px; color: #f5f8ff; }
-      #${controlsId} .current-wallpaper.has-preview :is(img, canvas) { position: absolute; inset: 0; z-index: -2; height: 100%; aspect-ratio: auto; border-radius: 0; }
-      #${controlsId} .current-wallpaper.has-preview::before { content: ""; position: absolute; inset: auto 0 0; height: 42px; z-index: -1; background: linear-gradient(transparent, #091424df); }
-      #${controlsId} .current-wallpaper.has-preview .current-wallpaper-description span { position: absolute; top: 9px; left: 9px; padding: 3px 7px; border-radius: 6px; background: #192941; color: #e1edff; font-size: 12px; font-weight: 600; }
-      #${controlsId} .current-wallpaper.has-preview .current-wallpaper-description strong { font-size: 15px; }
+      #${controlsId} .current-wallpaper-description { flex-wrap: wrap; row-gap: 3px; }
+      #${controlsId} .current-wallpaper-description :is(span, small) { font-size: 12px; color: var(--panel-muted); }
+      #${controlsId} .current-wallpaper-description strong { order: -1; flex-basis: 100%; font-size: 14px; }
       #${controlsId} .wallpaper-picture-heading { justify-content: space-between; }
       #${controlsId} .wallpaper-picture-heading span:first-child { flex: 0 0 auto; }
       #${controlsId} .wallpaper-picture-heading [data-current-wallpaper-title] { color: var(--panel-muted); font-size: 12px; font-weight: 500; }
@@ -136,31 +161,38 @@ function createRuntimeStyles(rootId, controlsId) {
       #${controlsId} .panel select { appearance: auto; }
       #${controlsId} .panel input::placeholder { color: var(--panel-muted); }
       #${controlsId} .library-summary { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; }
-      #${controlsId} .runtime-status { margin: 0; min-width: 0; overflow-wrap: anywhere; font-size: 12px; }
+      #${controlsId} .runtime-status { margin: 0; color: var(--panel-muted); min-width: 0; overflow-wrap: anywhere; font-size: 12px; }
       #${controlsId} .runtime-status[hidden] { display: none; }
       #${controlsId} .library-result, #${controlsId} .playlist-summary, #${controlsId} .playback-capability, #${controlsId} .settings-status { margin: 0; color: var(--panel-muted); font-size: 12px; overflow-wrap: anywhere; }
-      #${controlsId} .wallpaper-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-      #${controlsId} .card { position: relative; min-width: 0; padding: 0 0 7px; border: 1px solid var(--codex-wallpaper-line); border-radius: 12px; background: var(--panel-control); }
-      #${controlsId} .card[hidden] { display: none; }
-      #${controlsId} .card[data-selected='true'] { border-color: var(--codex-wallpaper-line-strong); background: color-mix(in srgb, var(--app-color-accent-blue, rgb(51 156 255)) 12%, var(--codex-wallpaper-raised)); }
-      #${controlsId} .card-current { position: absolute; top: 8px; right: 8px; padding: 2px 6px; border-radius: 6px; background: var(--panel-glass); color: inherit; font-size: 12px; font-weight: 650; }
-      #${controlsId} .card-current[hidden] { display: none; }
-      #${controlsId} .thumb { aspect-ratio: 1.95; display: grid; place-items: center; overflow: hidden; border-radius: 11px 11px 0 0; background: color-mix(in srgb, var(--app-color-text-foreground, white) 8%, transparent); font-size: 12px; }
-      #${controlsId} .thumb img, #${controlsId} .thumb video { width: 100%; height: 100%; object-fit: cover; }
-      #${controlsId} .card strong { display: block; margin: 6px 8px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 650; }
-      #${controlsId} .card small { display: block; margin: 2px 8px 0; color: var(--panel-muted); font-size: 12px; overflow-wrap: anywhere; }
-      #${controlsId} .card-actions { display: flex; flex-wrap: wrap; gap: 3px; margin: 6px 7px 0; }
-      #${controlsId} .panel .card-actions button { min-block-size: 28px; padding: 3px 7px; font-size: 12px; }
-      #${controlsId} .panel [data-entry-action='use'], #${controlsId} .panel [data-preset-save] { background: var(--panel-selected); font-weight: 650; }
-      #${controlsId} .panel :is([data-entry-action='use'], [data-preset-save]):hover { background: color-mix(in srgb, var(--panel-selected) 90%, currentColor); }
-      #${controlsId} .panel .card-actions .card-icon { position: relative; display: grid; place-items: center; width: 29px; padding: 0; border-color: transparent; background: transparent; color: var(--panel-muted); }
-      #${controlsId} .panel .card-icon:hover, #${controlsId} .panel .card-icon[aria-pressed='true'] { background: var(--panel-selected); color: inherit; }
+      #${controlsId} .wallpaper-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(144px, 100%), 1fr)); gap: 9px; }
+      #${controlsId} .card { position: relative; min-width: 0; isolation: isolate; overflow: hidden; border-radius: 10px; background: var(--panel-control); color: white; }
+      #${controlsId} .card[hidden], #${controlsId} .card-current[hidden] { display: none; }
+      #${controlsId} .card[data-selected='true'] { outline: 2px solid var(--panel-accent); outline-offset: 1px; }
+      #${controlsId} .thumb { aspect-ratio: 1.45; display: grid; place-items: center; overflow: hidden; font-size: 12px; color: var(--panel-muted); background: #263245; }
+      #${controlsId} .thumb img, #${controlsId} .thumb video { width: 100%; height: 100%; object-fit: cover; min-height: 0; }
+      #${controlsId} .card strong { position: absolute; inset: auto 0 0; padding: 26px 9px 8px; background: linear-gradient(transparent, #050913e6); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 550; }
+      #${controlsId} .card small, #${controlsId} .card-current { position: absolute; top: 7px; left: 7px; padding: 2px 6px; border-radius: 5px; background: #10141dcc; font-size: 11px; }
+      #${controlsId} .card-current { z-index: 1; background: #1259ac; }
+      #${controlsId} .card[data-selected='true'] small { display: none; }
+      #${controlsId} .card small { font-size: 0; }
+      #${controlsId} .card small::before { content: attr(data-label); font-size: 11px; }
+      #${controlsId} .panel .card-actions [data-entry-action='use'] { position: absolute; inset: 0; width: 100%; background: transparent; border: 0; border-radius: inherit; font-size: 0; }
+      #${controlsId} .panel .card-actions [data-entry-action='use']:focus-visible { outline-offset: -3px; }
+      #${controlsId} .panel .card-actions [data-entry-action='use']:hover { background: #ffffff12; }
+      #${controlsId} .panel .card-actions .card-icon { position: absolute; top: 5px; right: 5px; display: grid; place-items: center; width: 28px; min-block-size: 28px; padding: 0; border: none; border-radius: 50%; background: #0c111dc9; color: white; }
+      #${controlsId} .panel .card-actions [data-entry-action='queue'] { right: 36px; }
+      #${controlsId} .panel .card-actions .card-icon:hover { background: #10141d; }
+      #${controlsId} .panel .card-actions .card-icon[aria-pressed='true'] { color: #ffda73; }
+      #${controlsId} .panel .card-actions [data-entry-action='queue'][aria-pressed='true'] { color: #98eaff; }
+      #${controlsId} .panel [data-preset-save], #${controlsId} .panel [data-we-import] { background: var(--panel-selected); font-weight: 600; }
       #${controlsId} .card-icon[aria-pressed='true'][data-entry-action='favorite'] svg { fill: currentColor; }
       #${controlsId} .card-icon span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-      #${controlsId} .card-actions [data-entry-action='use'] { margin-inline-end: auto; }
+      @media (hover: hover) {
+        #${controlsId} .card:not(:hover, :focus-within) .card-icon[aria-pressed='false'] { opacity: 0; pointer-events: none; }
+      }
       #${controlsId} .panel [data-remove-imported] { justify-self: start; }
-      #${controlsId} .settings-grid, #${controlsId} .control-grid { display: grid; gap: 16px; }
-      #${controlsId} .range, #${controlsId} .profile-control { display: grid; grid-template-columns: 6.5em minmax(0, 1fr); align-items: center; gap: 8px; }
+      #${controlsId} .settings-grid, #${controlsId} .control-grid { display: grid; gap: 14px; }
+      #${controlsId} .range, #${controlsId} .setting-select { display: grid; grid-template-columns: 6.5em minmax(0, 1fr); align-items: center; gap: 8px; }
       #${controlsId} .range { grid-template-columns: 6.5em minmax(0, 1fr) 5.25em; }
       #${controlsId} [data-panel-region='appearance'] :is(.panel-region-body, .settings-grid) { gap: 10px; }
       #${controlsId} [data-panel-region='appearance'] :is(.settings-group, .preset-section) { gap: 5px; }
@@ -169,7 +201,7 @@ function createRuntimeStyles(rootId, controlsId) {
       #${controlsId} .range-value { min-width: 0; }
       #${controlsId} .panel .range-value :is(button, input) { width: 100%; min-width: 0; min-height: 32px; box-sizing: border-box; padding: 3px 4px; font: inherit; text-align: center; }
       #${controlsId} .range-value input { border: 1px solid var(--codex-wallpaper-line-strong); border-radius: var(--codex-wallpaper-radius-sm); background: var(--codex-wallpaper-raised); color: inherit; }
-      #${controlsId} .range output { color: color-mix(in srgb, var(--app-color-text-foreground, white) 78%, transparent); font-variant-numeric: tabular-nums; }
+      #${controlsId} .range output { color: var(--panel-muted); font-variant-numeric: tabular-nums; }
       #${controlsId} .setting-toggle { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 32px; }
       #${controlsId} .setting-toggle input { order: 1; }
       #${controlsId} .panel input[type='checkbox'] {
@@ -183,7 +215,7 @@ function createRuntimeStyles(rootId, controlsId) {
       #${controlsId} .panel label:has(> input[type='checkbox']:enabled) { cursor: pointer; }
       #${controlsId} .surface-overrides { margin-top: 3px; padding-top: 8px; border-top: 1px solid var(--codex-wallpaper-line); }
       #${controlsId} .surface-overrides h4 { margin: 0; font-size: 13px; font-weight: 650; }
-      #${controlsId} .surface-override { display: grid; gap: 2px; padding: 3px 0; border-bottom: 1px solid var(--codex-wallpaper-line); }
+      #${controlsId} .surface-override { display: grid; grid-template-columns: 6.5em minmax(0, 1fr); align-items: center; gap: 8px; padding: 3px 0; border-bottom: 1px solid var(--codex-wallpaper-line); }
       #${controlsId} .surface-override:last-child { border-bottom: 0; }
       #${controlsId} .surface-override-controls { display: grid; grid-template-columns: minmax(0, 1fr) 42px auto; align-items: center; gap: 7px; }
       #${controlsId} .panel input[type='range'] {
@@ -226,7 +258,7 @@ function createRuntimeStyles(rootId, controlsId) {
       @media (max-width: 520px) {
         #${controlsId} .panel, html:has([data-composer-surface-variant]) #${controlsId} .panel {
           --panel-inset: 14px;
-          width: min(448px, calc(100% - 16px));
+          width: calc(100% - 16px);
           height: min(82vh, calc(100dvh - 64px));
           position-anchor: auto;
           position-area: none;
@@ -235,11 +267,10 @@ function createRuntimeStyles(rootId, controlsId) {
         }
       }
       @media (max-width: 400px) {
-        #${controlsId} .panel-tabs { gap: 4px; }
         #${controlsId} .panel-tabs button { font-size: 12px; }
-        #${controlsId} .wallpaper-list { grid-template-columns: 1fr; }
-        #${controlsId} .library-filters { grid-template-columns: minmax(0, 1fr) 94px; }
-        #${controlsId} .library-filters .import-row { grid-column: 1 / -1; justify-self: end; }
+        #${controlsId} .library-filters { grid-template-columns: minmax(0, 1fr) 90px max-content; }
+        #${controlsId} .library-filters .import-row { padding-inline: 6px; }
+        #${controlsId} .surface-override { grid-template-columns: 1fr; }
       }
       :root {
         --codex-wallpaper-surface-base: ${surface};
@@ -511,10 +542,6 @@ function createCodexWallpaperRuntime(
   const configKey = "codex-wallpaper-p1-config";
   const dbName = "codex-wallpaper-media";
   const dbStore = "media";
-  const performanceProfiles = {
-    performance: { fps: 15, pauseWhenHidden: true },
-    balanced: { fps: 30, pauseWhenHidden: true },
-  };
   const settingsPanelOverlayOpacity = 0;
   let interfaceRules = [];
 
@@ -546,7 +573,6 @@ function createCodexWallpaperRuntime(
       volume: 0,
       muted: true,
       rotationMinutes: 0,
-      performanceProfile: "balanced",
       pauseWhenHidden: true,
     },
   };
@@ -586,11 +612,6 @@ function createCodexWallpaperRuntime(
       min: 0,
       max: 120,
     },
-    performanceProfile: {
-      group: "playback",
-      type: "enum",
-      values: ["performance", "balanced", "custom"],
-    },
     pauseWhenHidden: { group: "playback", type: "boolean" },
   };
   const settingKeys = new Set(Object.keys(settingDefinitions));
@@ -613,20 +634,15 @@ function createCodexWallpaperRuntime(
         ? structuredClone(source.surfaceOverrides[scope])
         : defaults.settings.surfaceOverrides[scope];
     }
-    const profile = performanceProfiles[next.performanceProfile];
-    if (
-      profile &&
-      (Number(next.fps) !== profile.fps ||
-        Boolean(next.pauseWhenHidden) !== profile.pauseWhenHidden)
-    )
-      next.performanceProfile = "custom";
     return next;
   }
 
   function validateSettingsInput(input) {
     if (!input || typeof input !== "object" || Array.isArray(input))
       return { error: "设置结构无效" };
-    const unknown = Object.keys(input).find((key) => !settingKeys.has(key));
+    const unknown = Object.keys(input).find(
+      (key) => key !== "performanceProfile" && !settingKeys.has(key)
+    );
     if (unknown) return { error: `未知设置字段：${unknown}` };
     const next = cloneSettings(input);
     for (const [key, definition] of Object.entries(settingDefinitions)) {
@@ -672,16 +688,6 @@ function createCodexWallpaperRuntime(
       const settings = cloneSettings(value?.settings);
       if (typeof value?.settings?.muted !== "boolean")
         settings.muted = !(Number(settings.volume) > 0);
-      if (
-        value?.settings &&
-        typeof value.settings.performanceProfile !== "string"
-      )
-        settings.performanceProfile =
-          Number(settings.fps) === performanceProfiles.balanced.fps &&
-          Boolean(settings.pauseWhenHidden) ===
-            performanceProfiles.balanced.pauseWhenHidden
-            ? "balanced"
-            : "custom";
       return {
         ...defaults,
         ...(value && typeof value === "object" ? value : {}),
@@ -836,9 +842,6 @@ function createCodexWallpaperRuntime(
         previous.settings.volume !== next.settings.volume ||
         previous.settings.muted !== next.settings.muted,
       fps: previous.settings.fps !== next.settings.fps,
-      profile:
-        previous.settings.performanceProfile !==
-        next.settings.performanceProfile,
       pauseWhenHidden:
         previous.settings.pauseWhenHidden !== next.settings.pauseWhenHidden,
       rotation:
@@ -1409,33 +1412,11 @@ function createCodexWallpaperRuntime(
     );
   }
 
-  function performanceSummary() {
-    const scene = `Scene 上限 ${config.settings.fps} FPS · ${
-      config.settings.pauseWhenHidden ? "不可见时暂停" : "不可见时不暂停"
-    }`;
-    const type = activeMediaType();
-    if (type === "scene") return `参数：${scene}`;
-    if (type === "video") return `当前视频按源播放；已保存 ${scene}`;
-    if (type === "image") return `当前图片不使用帧率；已保存 ${scene}`;
-    if (type === "web") return `当前 Web 无法控帧；已保存 ${scene}`;
-    return `当前渐变没有帧率；已保存 ${scene}`;
-  }
-
-  function performanceTradeoff() {
-    if (config.settings.performanceProfile === "performance")
-      return "取舍：降低 Scene 绘制上限以减少渲染活动，画面连续性可能低于 30 FPS。";
-    if (config.settings.performanceProfile === "balanced")
-      return "取舍：保留现有 30 FPS 上限，优先画面连续性。";
-    return "取舍：使用手动参数组合，不再自动套用命名档位。";
-  }
-
   function playbackCapabilityText() {
     const type = activeMediaType();
     if (type === "image") return "图片稳定显示后不持续绘制；帧率不适用。";
-    if (type === "video")
-      return "视频按源文件解码并直接合成；性能档限制 Scene 上限，不伪造视频绘制帧率。";
-    if (type === "scene")
-      return "Scene 可限制渲染帧率。性能优先为 15 FPS，均衡为 30 FPS。";
+    if (type === "video") return "视频按源文件的帧率播放。";
+    if (type === "scene") return "Scene 帧率上限仅影响场景壁纸。";
     if (type === "web")
       return "Web iframe 内部帧率和暂停无法由父页面可靠控制。";
     return "内置渐变没有媒体解码或帧率。";
@@ -1494,7 +1475,6 @@ function createCodexWallpaperRuntime(
       "sidebar-opacity": `${surfaceOpacityValue("sidebar")}%`,
       "right-opacity": `${surfaceOpacityValue("right")}%`,
       "settings-opacity": `${settingsPanelOverlayOpacity}%`,
-      "settings-glass-opacity": `${settingsPanelOverlayOpacity}%`,
       "settings-canvas-opacity": `${settingsPanelOverlayOpacity}%`,
       "settings-card-opacity": `${settingsPanelOverlayOpacity}%`,
       "settings-blur": blurFilter(config.settings.interfaceBlur),
@@ -1542,8 +1522,10 @@ function createCodexWallpaperRuntime(
     if (key && key !== "fitMode") return;
     const fit = config.settings.fitMode === "contain" ? "contain" : "cover";
     media.dataset.fit = fit;
-    for (const element of media.querySelectorAll("img, video, canvas"))
+    for (const element of media.querySelectorAll("img, video, canvas")) {
       element.style.objectFit = fit;
+      applyEnginePicture(element);
+    }
     playback?.setFit?.(fit);
   }
 
@@ -1577,13 +1559,9 @@ function createCodexWallpaperRuntime(
     syncSettingControls();
   }
 
-  function markSettingsChanged(performance = false) {
+  function markSettingsChanged() {
     const hadActivePreset = config.activePresetId !== null;
     config.activePresetId = null;
-    if (performance) {
-      config.settings.performanceProfile = "custom";
-      pendingConfigFields.add("performanceProfile");
-    }
     if (hadActivePreset) syncPresetUi();
   }
 
@@ -1607,7 +1585,6 @@ function createCodexWallpaperRuntime(
       select.value = config.settings[key];
     }
     syncSurfaceOverrideControls();
-    syncPerformanceControls();
   }
 
   function syncSurfaceOverrideControls() {
@@ -1621,16 +1598,6 @@ function createCodexWallpaperRuntime(
     }
   }
 
-  function syncPerformanceControls() {
-    const profile = panel?.querySelector("[data-playback-profile]");
-    if (!profile) return;
-    profile.value = config.settings.performanceProfile;
-    const summary = panel.querySelector("[data-performance-summary]");
-    setControlText(summary, performanceSummary());
-    const tradeoff = panel.querySelector("[data-performance-tradeoff]");
-    setControlText(tradeoff, performanceTradeoff());
-  }
-
   function syncMediaCapabilities() {
     const hint = panel?.querySelector("[data-audio-capability]");
     if (!hint) return;
@@ -1640,10 +1607,7 @@ function createCodexWallpaperRuntime(
         ? playback.supportsFit
         : Boolean(media?.querySelector("img, video"));
       fit.disabled = !supported;
-      setControlText(
-        fit.previousElementSibling,
-        supported ? "画面适配" : "画面适配（当前画面不适用）"
-      );
+      fit.title = supported ? "" : "当前画面不支持调整适配方式";
     }
     const type = activeMediaType();
     const canPlayAudio =
@@ -1734,7 +1698,7 @@ function createCodexWallpaperRuntime(
     }
     if (status) {
       const entry = findEntry(key);
-      if (entry) setControlText(status, entryStatusText(entry));
+      if (entry) updateCardStatus(status, entry);
     }
   }
 
@@ -1869,8 +1833,238 @@ function createCodexWallpaperRuntime(
     showGradient(`${message}，已使用静态背景`);
   }
 
+  let syncToken, lastSync, presetToken, requestedPreset;
+  function requestEngine(mode, preset = "") {
+    if (!hostReady || !globalThis.__codexWallpaperHostRequest) {
+      const note = panel?.querySelector("[data-we-status]");
+      if (note) note.textContent = "请通过壁纸启动器连接本机素材库";
+      return;
+    }
+    const token = crypto.randomUUID();
+    if (mode === "presets") presetToken = token;
+    else {
+      syncToken = token;
+      requestedPreset = preset;
+      lastSync = null;
+    }
+    globalThis.__codexWallpaperHostRequest(
+      JSON.stringify({ type: "we-settings", mode, token })
+    );
+  }
+
+  function stopEngine() {
+    presetToken = null;
+    if (syncToken) requestEngine("off");
+    syncToken = null;
+  }
+
+  function engineControls() {
+    const group = document.createElement("section");
+    group.className = "engine-sync";
+    group.innerHTML = `<details><summary>Wallpaper Engine 同步</summary>
+      <div class="settings-group">
+        <label>导入预设
+          <select data-we-preset aria-label="导入预设" style="width:100%">
+            <option value="">当前正在使用的设置</option>
+          </select>
+        </label>
+        <small>指定预设仅用于本次导入，自动同步仍跟随当前设置。</small>
+        <label><input type="checkbox" data-we="active"> 切换到对应壁纸</label>
+        <label><input type="checkbox" data-we="picture"> 构图、色彩与场景属性</label>
+        <label><input type="checkbox" data-we="rate"> 视频速度</label>
+        <label><input type="checkbox" data-we="audio"> 音量与静音</label>
+        <label><input type="checkbox" data-we="list"> 播放列表与轮播（覆盖当前列表）</label>
+        <label><input type="checkbox" data-we="auto"> 自动同步（跟随配置文件切换）</label>
+      </div></details>
+      <button type="button" data-we-import title="导入勾选的设置，默认覆盖当前轮播列表">一键导入</button>
+      <p class="settings-status" role="status" data-we-status></p>`;
+    const note = group.querySelector("[data-we-status]");
+    const select = group.querySelector("[data-we-preset]");
+    group.querySelector("details").ontoggle = (event) => {
+      if (event.target.open) requestEngine("presets");
+    };
+    for (const input of group.querySelectorAll("input")) {
+      const key = input.dataset.we;
+      input.checked = config.engineOptions?.[key] ?? key !== "auto";
+      input.onchange = () => {
+        config.engineOptions ??= {};
+        config.engineOptions[key] = input.checked;
+        saveConfig();
+        scheduleRotation();
+        if (config.engineOptions.auto) requestEngine("auto");
+        else {
+          stopEngine();
+          note.textContent = "独立模式 · 保留上次导入的设置";
+        }
+      };
+    }
+    group.querySelector("button").onclick = () => {
+      note.textContent = "正在读取本机设置…";
+      requestEngine(config.engineOptions?.auto ? "auto" : "once", select.value);
+    };
+    return group;
+  }
+
+  function receiveEngineSettings(token, data) {
+    if (!root || !config.enabled || !token) return;
+    const note = panel.querySelector("[data-we-status]");
+    const select = panel.querySelector("[data-we-preset]");
+    if (token === presetToken) {
+      presetToken = null;
+      select.replaceChildren(select.options[0]);
+      note.textContent = "";
+      for (const entry of sourcePayload.library) {
+        const matches = data?.filter((p) => p.id === entry.id);
+        if (!matches?.length) continue;
+        const group = document.createElement("optgroup");
+        group.label = entry.title;
+        for (const { id, name } of matches)
+          group.append(new Option(name, JSON.stringify([id, name])));
+        select.append(group);
+      }
+      if (!data) note.textContent = "未能读取本机预设";
+      else if (select.length === 1)
+        note.textContent = "没有找到本机保存的命名预设，将使用当前设置";
+      return;
+    }
+    if (token !== syncToken) return;
+    const options = config.engineOptions || {};
+    const available = new Set(sourcePayload.library.map((entry) => entry.id));
+    let importedName = "";
+    if (requestedPreset) {
+      const choice = data?.presets.find(
+        ({ id, name }) => JSON.stringify([id, name]) === requestedPreset
+      );
+      requestedPreset = "";
+      select.value = "";
+      if (!choice || !available.has(choice.id)) {
+        note.textContent = "所选预设已不可用，已保留原设置";
+        return;
+      }
+      if (!Object.keys(choice.properties).length) {
+        note.textContent = "此预设没有可导入的参数，已保留原设置";
+        return;
+      }
+      importedName = choice.name;
+      data.active = choice.id;
+      data.properties[choice.id] = choice.properties;
+    }
+    if (!data || (options.active !== false && !available.has(data.active))) {
+      lastSync = null;
+      note.textContent = "无法匹配本机配置或当前壁纸，已保留原设置";
+      return;
+    }
+    if (valuesEqual(lastSync, data)) return;
+    lastSync = data;
+    const previous = structuredClone(config);
+    const workshop = (id) => ({ kind: "workshop", id });
+    if (options.active !== false) config.active = workshop(data.active);
+    const items = data.ids.filter((id) => available.has(id));
+    if (
+      options.list !== false &&
+      (items.length || (!data.ids.length && !data.skipped))
+    ) {
+      if (items.length) config.playlist = items.map(workshop);
+      config.settings.rotationMinutes = items.length > 1 ? data.minutes : 0;
+      config.engineRandom = data.random;
+    }
+    config.engineProperties = {};
+    for (const id of available) {
+      const saved = previous.engineProperties?.[id] ?? {};
+      const incoming = data.properties[id] ?? {};
+      const props = { ...(options.picture === false ? saved : incoming) };
+      const rate = options.rate === false ? saved.rate : incoming.rate;
+      if (rate === undefined) delete props.rate;
+      else props.rate = rate;
+      if (Object.keys(props).length) config.engineProperties[id] = props;
+    }
+    const volume = data.properties[config.active.id]?.volume ?? data.volume;
+    if (options.audio !== false && Number.isFinite(volume)) {
+      config.settings.volume = Math.max(0, Math.min(100, volume));
+      config.settings.muted = volume === 0;
+    }
+    if (!valuesEqual(previous.settings, config.settings))
+      config.activePresetId = null;
+    const skipped = data.skipped + data.ids.length - items.length;
+    note.textContent =
+      (options.auto ? "自动同步已开启" : "已导入 · 独立模式") +
+      (importedName ? " · 预设 " + importedName : "") +
+      (options.list !== false
+        ? ` · 匹配 ${items.length} 张${skipped ? "，跳过 " + skipped + " 张" : ""}`
+        : "") +
+      " · 构图近似，场景不支持调速";
+    if (valuesEqual(previous, config)) return;
+    saveConfig();
+    const change = configChanges(previous, config);
+    syncConfigUi(change);
+    if (change.identity) void applyActive();
+    else {
+      applyVisualSettings();
+      scheduleRotation();
+    }
+  }
+
+  function applyEnginePicture(element) {
+    const props =
+      config.active.kind === "workshop" &&
+      config.engineProperties?.[config.active.id];
+    if (!props && !element.dataset.enginePicture) return;
+    element.dataset.enginePicture = "true";
+    const {
+      alignmentx,
+      alignmentposition,
+      alignmenty = 50,
+      alignmentz = 100,
+      rate = 100,
+      custom,
+      wec_e,
+      wec_brs = 50,
+      wec_con = 50,
+      wec_sa = 50,
+      wec_hue = 50,
+    } = props || {};
+    const x = alignmentx ?? alignmentposition ?? 50;
+    element.style.objectPosition = `${x}% ${alignmenty}%`;
+    element.style.transformOrigin = element.style.objectPosition;
+    const cover = config.settings.fitMode === "cover";
+    element.style.scale = String(
+      Math.max(cover ? 1 : 0.1, Math.min(5, alignmentz / 100))
+    );
+    element.style.filter = wec_e
+      ? `brightness(${wec_brs * 2}%) contrast(${wec_con * 2}%) saturate(${wec_sa * 2}%) hue-rotate(${(wec_hue - 50) * 3.6}deg)`
+      : "";
+    if (element === playback?.video)
+      element.playbackRate = Math.max(0.25, Math.min(4, rate / 100));
+    if (playback?.scene && element.tagName === "CANVAS") {
+      const scene = playback.scene;
+      // WebWallGL crops inside its canvas. Position the uncropped scene host.
+      const host = element.closest(".scene-host");
+      if (host && scene.info?.width && scene.info?.height) {
+        const ratio = scene.info.width / scene.info.height;
+        const crop = cover && (x !== 50 || alignmenty !== 50);
+        host.style.width = crop ? `clamp(100%, ${100 * ratio}vh, 200%)` : "";
+        host.style.height = crop ? `clamp(100%, ${100 / ratio}vw, 200%)` : "";
+        host.style.left = crop ? `${x}%` : "";
+        host.style.top = crop ? `${alignmenty}%` : "";
+        host.style.translate = crop ? `${-x}% ${-alignmenty}%` : "";
+      }
+      if (!scene.getProperties || (!custom && !playback.initialProperties))
+        return;
+      playback.initialProperties ??= scene.getProperties();
+      const allowed = Object.entries(custom || {}).filter(([key]) =>
+        Object.hasOwn(playback.initialProperties, key)
+      );
+      scene.setProperties({
+        ...playback.initialProperties,
+        ...Object.fromEntries(allowed),
+      });
+    }
+  }
+
   async function configureHost() {
     hostReady = true;
+    if (root && config.enabled && config.engineOptions?.auto)
+      requestEngine("auto");
     assetRequestTokens.clear();
     pendingPreviewRequests.clear();
     if (root) await applyActive();
@@ -2369,6 +2563,9 @@ function createCodexWallpaperRuntime(
     }
     const entries = config.enabled && minutes > 0 ? playlistEntries() : [];
     syncPauseControl(entries.length >= 2);
+    // A second random timer would immediately diverge from the desktop.
+    if (config.engineOptions?.auto && config.engineOptions.active !== false)
+      return;
     if (entries.length < 2 || shouldPauseHidden()) return;
     rotationTimer = setInterval(
       () => {
@@ -2376,7 +2573,11 @@ function createCodexWallpaperRuntime(
           (entry) =>
             entry.kind === config.active.kind && entry.id === config.active.id
         );
-        const next = entries[(current + 1 + entries.length) % entries.length];
+        const offset = config.engineRandom
+          ? 1 +
+            Math.floor(Math.random() * (entries.length - (current < 0 ? 0 : 1)))
+          : 1;
+        const next = entries[(current + offset) % entries.length];
         config.active = { kind: next.kind, id: next.id };
         saveConfig();
         applyActive();
@@ -2617,14 +2818,12 @@ function createCodexWallpaperRuntime(
     const cover =
       entry?.thumbnailKind === "video" ? null : entry?.previewDataUrl;
     const preview = originalImage || cover;
-    banner.classList.toggle("has-preview", Boolean(video || originalImage));
     canvas.hidden = !video;
     if (!video && canvas.width) {
       canvas.width = 0;
       canvas.height = 0;
     }
     image.hidden = Boolean(video || !preview);
-    image.toggleAttribute("data-cover", !originalImage);
     if (!image.hidden && image.getAttribute("src") !== preview)
       image.src = preview;
     if (image.hidden) image.removeAttribute("src");
@@ -2643,6 +2842,16 @@ function createCodexWallpaperRuntime(
       !panel.querySelector("[data-panel-region='library']").hidden
     )
       requestPreview(entry.id);
+  }
+
+  function updateCardStatus(meta, entry) {
+    const status = entryStatusText(entry);
+    setControlText(meta, status);
+    const types = { image: "图片", video: "视频", scene: "场景", web: "网页" };
+    meta.dataset.label = failedEntryKeys.has(entryKey(entry))
+      ? "加载失败"
+      : types[entry.type] || entry.type;
+    meta.parentElement.title = `${entry.title} · ${status}`;
   }
 
   function card(entry) {
@@ -2667,11 +2876,11 @@ function createCodexWallpaperRuntime(
     title.title = entry.title;
     const meta = document.createElement("small");
     meta.dataset.cardStatus = "";
-    meta.textContent = entryStatusText(entry);
     const actions = document.createElement("div");
     actions.className = "card-actions";
     const use = document.createElement("button");
     use.textContent = "使用";
+    use.setAttribute("aria-label", `使用 ${entry.title}`);
     use.dataset.entryAction = "use";
     use.setAttribute("aria-pressed", String(selected));
     use.onclick = () => {
@@ -2703,6 +2912,7 @@ function createCodexWallpaperRuntime(
     queue.onclick = () => toggleKey("playlist", entry);
     actions.append(use, favorite, queue);
     item.append(current, visual, title, meta, actions);
+    updateCardStatus(meta, entry);
     return item;
   }
 
@@ -2784,7 +2994,7 @@ function createCodexWallpaperRuntime(
     const preview = (value) => {
       if (value === config.settings[key]) return;
       config.settings[key] = value;
-      markSettingsChanged(key === "fps");
+      markSettingsChanged();
       syncRangeValue(input, value);
       if (key === "volume") {
         if (value > 0 && config.settings.muted) {
@@ -2795,7 +3005,6 @@ function createCodexWallpaperRuntime(
         applyPlaybackSettings({ volume: true });
       } else if (key === "fps") {
         applyPlaybackSettings({ fps: true });
-        syncPerformanceControls();
       } else if (key !== "rotationMinutes") {
         applyVisualSettings(key);
       }
@@ -2824,9 +3033,7 @@ function createCodexWallpaperRuntime(
     text.textContent = label;
     input.onchange = () => {
       config.settings[key] = input.checked;
-      markSettingsChanged(key === "pauseWhenHidden");
-      if (key === "pauseWhenHidden")
-        config.settings.performanceProfile = "custom";
+      markSettingsChanged();
       applyPlaybackSettings({ volume: key === "muted" });
       if (key === "pauseWhenHidden") applyHiddenPolicy();
       if (key === "interfaceBorders") applyVisualSettings(key);
@@ -2839,7 +3046,7 @@ function createCodexWallpaperRuntime(
 
   function settingSelect(label, key, options) {
     const row = document.createElement("label");
-    row.className = "profile-control";
+    row.className = "setting-select";
     const text = document.createElement("span");
     text.textContent = label;
     const select = document.createElement("select");
@@ -2859,45 +3066,6 @@ function createCodexWallpaperRuntime(
       saveConfig();
     };
     row.append(text, select);
-    return row;
-  }
-
-  function playbackProfileControl() {
-    const row = document.createElement("label");
-    row.className = "profile-control";
-    const label = document.createElement("span");
-    label.textContent = "性能档位";
-    const select = document.createElement("select");
-    select.dataset.playbackProfile = "";
-    for (const [value, text] of [
-      ["performance", "性能优先"],
-      ["balanced", "均衡"],
-      ["custom", "自定义"],
-    ]) {
-      const option = document.createElement("option");
-      option.value = value;
-      option.textContent = text;
-      select.append(option);
-    }
-    select.value = config.settings.performanceProfile;
-    select.onchange = () => {
-      config.activePresetId = null;
-      if (select.value === "custom") {
-        config.settings.performanceProfile = "custom";
-        saveConfig();
-      } else if (performanceProfiles[select.value]) {
-        config.settings.performanceProfile = select.value;
-        config.settings.fps = performanceProfiles[select.value].fps;
-        config.settings.pauseWhenHidden =
-          performanceProfiles[select.value].pauseWhenHidden;
-        applyPlaybackSettings({ fps: true });
-        applyHiddenPolicy();
-        saveConfig();
-      }
-      syncSettingControls();
-      syncPresetUi();
-    };
-    row.append(label, select);
     return row;
   }
 
@@ -3153,14 +3321,6 @@ function createCodexWallpaperRuntime(
         : "base";
     if (panel.dataset.controlKind !== controlKind) {
       panel.dataset.controlKind = controlKind;
-      const performance = document.createElement("p");
-      performance.className = "playback-capability";
-      performance.dataset.performanceSummary = "";
-      performance.textContent = performanceSummary();
-      const tradeoff = document.createElement("p");
-      tradeoff.className = "playback-capability";
-      tradeoff.dataset.performanceTradeoff = "";
-      tradeoff.textContent = performanceTradeoff();
       const capability = document.createElement("p");
       capability.className = "playback-capability";
       capability.dataset.playbackCapability = "";
@@ -3170,14 +3330,11 @@ function createCodexWallpaperRuntime(
       audioCapability.dataset.audioCapability = "";
       playbackSettings.replaceChildren(
         settingsGroup(
-          "性能",
-          playbackProfileControl(),
+          "播放",
           ...(type === "scene"
             ? [range("Scene 上限", "fps", 1, 30, " FPS")]
             : []),
           settingToggle("不可见时暂停", "pauseWhenHidden"),
-          performance,
-          tradeoff,
           capability
         ),
         settingsGroup(
@@ -3195,13 +3352,13 @@ function createCodexWallpaperRuntime(
       const surfaces = document.createElement("section");
       surfaces.className = "surface-overrides";
       const surfacesTitle = document.createElement("h4");
-      surfacesTitle.textContent = "分区读底覆盖";
+      surfacesTitle.textContent = "分区背景遮罩";
       surfaces.append(
         surfacesTitle,
-        surfaceOverrideControl("聊天区覆盖", "chat"),
-        surfaceOverrideControl("左侧面板覆盖", "left"),
-        surfaceOverrideControl("侧栏/顶部覆盖", "sidebar"),
-        surfaceOverrideControl("右侧面板覆盖", "right")
+        surfaceOverrideControl("聊天区", "chat"),
+        surfaceOverrideControl("左侧面板", "left"),
+        surfaceOverrideControl("侧栏与顶部", "sidebar"),
+        surfaceOverrideControl("右侧面板", "right")
       );
       const picture = settingsGroup(
         "壁纸画面",
@@ -3587,6 +3744,7 @@ function createCodexWallpaperRuntime(
   }
 
   function cancelRuntimeWork(clearCachedAssets = false) {
+    stopEngine();
     cancelStartupMotion();
     revokePlayback();
     activeGeneration += 1;
@@ -4004,6 +4162,7 @@ function createCodexWallpaperRuntime(
     });
     libraryBody.append(
       currentWallpaper(),
+      engineControls(),
       filters,
       status,
       librarySummary,
@@ -4163,11 +4322,18 @@ function createCodexWallpaperRuntime(
     tabs.setAttribute("aria-label", "壁纸设置页面");
     const pages = [
       [library, "壁纸库"],
-      [playback, "播放与性能"],
+      [playback, "播放设置"],
       [appearance, "外观与预设"],
     ];
+    let selectedPage = 0;
     const selectPage = (index) => {
       flushConfigSave();
+      tabs.style.setProperty("--tab-index", index);
+      content.style.setProperty(
+        "--page-offset",
+        index > selectedPage ? "14px" : "-14px"
+      );
+      selectedPage = index;
       for (const [position, [page]] of pages.entries()) {
         const selected = position === index;
         page.hidden = !selected;
@@ -4234,6 +4400,7 @@ function createCodexWallpaperRuntime(
     controls.append(buildPanel());
     document.documentElement.append(style, root, controls);
     root.append(layer);
+    if (hostReady && config.engineOptions?.auto) requestEngine("auto");
     bindInterfaceAppearance(style.sheet.cssRules);
     applyInterfaceAppearance();
     applyInterfaceBorders();
@@ -4568,6 +4735,7 @@ function createCodexWallpaperRuntime(
     "pagehide",
     () => {
       channel.postMessage({ type: "runtime-bye", pageId });
+      stopEngine();
       clearTimeout(previewResizeTimer);
       flushConfigSave();
       cancelStartupMotion();
@@ -4591,6 +4759,7 @@ function createCodexWallpaperRuntime(
     );
   }
   globalThis.__codexWallpaperApi = {
+    receiveEngineSettings,
     identity: () => structuredClone(identity),
     resetStatus: () => ({ warning: resetWarning }),
     refresh,

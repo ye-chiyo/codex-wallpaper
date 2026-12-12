@@ -510,19 +510,10 @@ export async function runFunctionalAcceptance({ port, initialConfigPath }) {
 
     const beforeSettingsMarker = await performanceMarker(page);
     await selectPage(page, "playback");
-    await changeValue(
-      page,
-      `${controlsSelector} [data-playback-profile]`,
-      "performance",
-      ["change"]
-    );
-    const performanceProfile = await readSnapshot(page);
-    await changeValue(
-      page,
-      `${controlsSelector} [data-playback-profile]`,
-      "balanced",
-      ["change"]
-    );
+    const fpsControl = `${controlsSelector} [data-setting="fps"]`;
+    await changeValue(page, fpsControl, 15);
+    const lowFps = await readSnapshot(page);
+    await changeValue(page, fpsControl, 30);
     await selectPage(page, "appearance");
     await changeValue(page, `${controlsSelector} [data-setting="dim"]`, 34);
     await changeValue(page, `${controlsSelector} [data-setting="blur"]`, 2);
@@ -561,10 +552,9 @@ export async function runFunctionalAcceptance({ port, initialConfigPath }) {
     );
     const appearanceSnapshot = await readSnapshot(page);
     results.playbackAndAppearance = {
-      performanceProfileFps: performanceProfile.state?.fpsCap,
-      performanceProfilePauseWhenHidden:
-        performanceProfile.config?.settings?.pauseWhenHidden,
-      balancedProfileFps: appearanceSnapshot.state?.fpsCap,
+      reducedFps: lowFps.state?.fpsCap,
+      lowFpsPauseWhenHidden: lowFps.config?.settings?.pauseWhenHidden,
+      restoredFps: appearanceSnapshot.state?.fpsCap,
       mediaPreserved:
         appearanceSnapshot.activeMedia?.marker === beforeSettingsMarker,
       settings: appearanceSnapshot.config?.settings,

@@ -3,6 +3,7 @@ import { pathToFileURL } from "node:url";
 import { openMainPageSession } from "./read-only-probe.mjs";
 import { acquireHostLock, releaseHostLock } from "./host-lock.mjs";
 import { runtimeSource } from "./client-runtime.mjs";
+import { engineSync } from "./we-settings.mjs";
 import { payloadFor } from "./static-background.mjs";
 import { prepareMp4VirtualLayout } from "./mp4-layout.mjs";
 import {
@@ -221,8 +222,15 @@ export async function attachWallpaperHost({
   let stopRequested = false;
   let cleanup;
   let startupMotionTransfer = null;
+  const syncEngine = engineSync((token, data) =>
+    sessionEvaluate(
+      session,
+      `globalThis.__codexWallpaperApi?.receiveEngineSettings(${JSON.stringify(token)},${JSON.stringify(data)})`
+    ).catch(() => {})
+  );
   function release() {
     stopped = true;
+    void syncEngine("off");
     return (cleanup ??= releaseHostLock(lock));
   }
   session.onClose(() => {
@@ -235,6 +243,10 @@ export async function attachWallpaperHost({
     try {
       request = JSON.parse(raw);
     } catch {
+      return;
+    }
+    if (request.type === "we-settings" && typeof request.token === "string") {
+      await syncEngine(request.mode, request.token);
       return;
     }
     if (request.type === "stop") {

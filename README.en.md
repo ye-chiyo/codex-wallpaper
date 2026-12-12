@@ -20,17 +20,17 @@ Project source is public for reading. See [Upstream Sources and Licensing](#upst
 
 The table describes the implementation, the recorded evidence, and the checks still needed in the Codex desktop app.
 
-| Capability                         | Implementation                                                                                                                                          | Evidence and limits                                                                                                                    |
-| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| Built-in background                | Displays the built-in gradient without imported media                                                                                                   | Automated fixtures cover startup and restore                                                                                           |
-| Local image and video imports      | Select files in the wallpaper library and display them after saving to IndexedDB. Video loops muted by default                                          | Fixtures cover imports, switching, preservation on failure, and cleanup. Import and reopen in the real Codex app remain pending        |
-| Wallpaper Engine images and videos | Scans locally downloaded projects and reads the selected asset on demand through a hidden host                                                          | Video main assets up to 1 GiB. Other assets and transfer fallbacks up to 512 MiB. A front-`moov` video has live switching measurements |
-| Wallpaper Engine scenes            | Renders through WebWallGL and tries the author preview if rendering fails or the input is unsupported                                                   | Fixture coverage is available. Workshop compatibility and long-running stability remain pending                                        |
-| Wallpaper Engine offline Web       | Displays local HTML in a `srcdoc` sandbox. External resources are blocked, so pages that depend on them may display incompletely                        | Tries the author preview for unreadable HTML, HTML larger than 512 KiB, or HTML with `<script>`. Online Web is unsupported             |
-| Interface and settings             | Adapts chat, tool cards, code/diffs, sidebars, settings, composer, and overlays. Includes Library, Playback and Performance, and Appearance and Presets | Desktop evidence covers persistence, disable, and restore. Full interaction, theme, and DPI coverage is pending                        |
-| Same-origin settings sync          | Synchronizes settings events between injected same-origin pages. Each page checks visibility independently                                              | Browser fixture passed; a hidden iframe verifies only storage events. The current candidate attaches only one verified main window     |
-| Shortcuts                          | `Alt+Shift+S` opens or closes settings and `Alt+Shift+W` disables or restores the wallpaper                                                             | Browser fixtures and earlier desktop checks cover restore. Shortcuts require window focus                                              |
-| Windows login startup (optional)   | Can create, inspect, and remove one per-user Startup shortcut                                                                                           | A temporary-directory fixture passed. Real sign-in, sign-out, restart, and repeated triggers remain pending                            |
+| Capability                         | Implementation                                                                                                                                   | Evidence and limits                                                                                                                    |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
+| Built-in background                | Displays the built-in gradient without imported media                                                                                            | Automated fixtures cover startup and restore                                                                                           |
+| Local image and video imports      | Select files in the wallpaper library and display them after saving to IndexedDB. Video loops muted by default                                   | Fixtures cover imports, switching, preservation on failure, and cleanup. Import and reopen in the real Codex app remain pending        |
+| Wallpaper Engine images and videos | Scans locally downloaded projects and reads the selected asset on demand through a hidden host                                                   | Video main assets up to 1 GiB. Other assets and transfer fallbacks up to 512 MiB. A front-`moov` video has live switching measurements |
+| Wallpaper Engine scenes            | Renders through WebWallGL and tries the author preview if rendering fails or the input is unsupported                                            | Fixture coverage is available. Workshop compatibility and long-running stability remain pending                                        |
+| Wallpaper Engine offline Web       | Displays local HTML in a `srcdoc` sandbox. External resources are blocked, so pages that depend on them may display incompletely                 | Tries the author preview for unreadable HTML, HTML larger than 512 KiB, or HTML with `<script>`. Online Web is unsupported             |
+| Interface and settings             | Adapts chat, tool cards, code/diffs, sidebars, settings, composer, and overlays. Includes Library, Playback settings, and Appearance and Presets | Desktop evidence covers persistence, disable, and restore. Full interaction, theme, and DPI coverage is pending                        |
+| Same-origin settings sync          | Synchronizes settings events between injected same-origin pages. Each page checks visibility independently                                       | Browser fixture passed; a hidden iframe verifies only storage events. The current candidate attaches only one verified main window     |
+| Shortcuts                          | `Alt+Shift+S` opens or closes settings and `Alt+Shift+W` disables or restores the wallpaper                                                      | Browser fixtures and earlier desktop checks cover restore. Shortcuts require window focus                                              |
+| Windows login startup (optional)   | Can create, inspect, and remove one per-user Startup shortcut                                                                                    | A temporary-directory fixture passed. Real sign-in, sign-out, restart, and repeated triggers remain pending                            |
 
 ## Requirements
 
@@ -64,7 +64,7 @@ Follow these steps in PowerShell.
 
    You can also select **Code → Download ZIP** on GitHub, extract the archive, and open the extracted folder.
 
-2. **Check your installed Codex package.** Install the dependencies only if the command returns exactly one row whose `PackageFullName` matches a row in the compatibility table. If there are zero or multiple rows, or the package name differs, use the official Codex entry in the Windows Start menu until the wallpaper project supports your package.
+2. **Check the installed Codex package.** The command should return one official x64 package. The launcher checks the executable hash for listed versions. Trusted versions outside the table must pass a main window compatibility probe. If the command returns zero or multiple packages or the launcher rejects the package, use the official Start menu entry.
 
    ```powershell
    Get-AppxPackage -Name OpenAI.Codex | Select-Object PackageFullName, Version
@@ -109,10 +109,9 @@ When the wallpaper is running, press `Alt+Shift+S` to open or close settings. Th
 | ----------------------- | ------------------------------------- | -------------------------------------------- |
 | `壁纸设置`              | Wallpaper settings                    | 壁紙設定                                     |
 | `壁纸库`                | Wallpaper library                     | 壁紙ライブラリ                               |
-| `播放与性能`            | Playback and performance              | 再生とパフォーマンス                         |
+| `播放设置`              | Playback settings                     | 再生設定                                     |
 | `外观与预设`            | Appearance and presets                | 外観とプリセット                             |
 | `导入素材`              | Import assets                         | 素材をインポート                             |
-| `使用`                  | Use                                   | 使用                                         |
 | `收藏`                  | Favorite                              | お気に入り                                   |
 | `加入轮播` / `移除轮播` | Add to / remove from rotation         | ローテーションに追加 / から削除              |
 | `保存当前设置`          | Save current settings                 | 現在の設定を保存                             |
@@ -124,23 +123,23 @@ When the wallpaper is running, press `Alt+Shift+S` to open or close settings. Th
 Basic workflow:
 
 1. Press `Alt+Shift+S`, open `壁纸设置`, then choose the built-in background, imported media, or a locally installed Wallpaper Engine project in `壁纸库`.
-2. Click `使用` to switch to the selected wallpaper. If an asset is missing or unreadable, the page skips it or keeps the current image.
+2. Click a cover to switch wallpapers. Hover or use Tab to reveal the favorite and rotation buttons. If an asset is missing or unreadable, the page skips it or keeps the current image.
 3. Use the star button for favorites and `加入轮播` / `移除轮播` for the rotation playlist. Rotation needs at least two items and is disabled at 0 minutes.
-4. Use `播放与性能` for performance profile, Scene cap, mute, volume, and rotation. Use `外观与预设` for wallpaper visuals, interface readability, section overrides, presets, and settings import/export. Injected same-origin pages synchronize settings. The current candidate does not attach a second real Codex main window.
+4. Use `播放设置` for Scene cap, mute, volume, and rotation. Use `外观与预设` for wallpaper visuals, interface readability, section overrides, presets, and settings import/export. Injected same-origin pages synchronize settings. The current candidate does not attach a second real Codex main window.
 5. Press `Alt+Shift+W` to remove the background and settings panel; press it again to restore the last enabled wallpaper and settings.
 
 Appearance settings:
 
-| Setting           | Range and default                                              | Description                                                       |
-| ----------------- | -------------------------------------------------------------- | ----------------------------------------------------------------- |
-| Dim               | 0–70%, default 18%                                             | Darkens the background to improve text readability                |
-| Blur              | 0–24 px, default 0                                             | Blurs the media layer                                             |
-| Opacity           | 20–100%, default 100%                                          | Controls media-layer transparency                                 |
-| Frame rate        | Performance 15 FPS, Balanced 30 FPS (default), Custom 1–30 FPS | Scene rendering cap. Video plays at its source cadence            |
-| Volume            | 0–100%, default 0                                              | 0 is muted; audible video and asset audio still need live testing |
-| Rotation          | 0–120 minutes, default 0                                       | Requires at least two items and a value greater than 0            |
-| Interface surface | 20–100%, default 72%                                           | Adjusts the opacity of readable Codex surfaces                    |
-| Interface blur    | 0–24 px, default 0                                             | Blurs the readable interface layer                                |
+| Setting           | Range and default         | Description                                                       |
+| ----------------- | ------------------------- | ----------------------------------------------------------------- |
+| Dim               | 0–70%, default 18%        | Darkens the background to improve text readability                |
+| Blur              | 0–24 px, default 0        | Blurs the media layer                                             |
+| Opacity           | 20–100%, default 100%     | Controls media-layer transparency                                 |
+| Frame rate        | 1–30 FPS (default 30 FPS) | Scene rendering cap. Video plays at its source cadence            |
+| Volume            | 0–100%, default 0         | 0 is muted; audible video and asset audio still need live testing |
+| Rotation          | 0–120 minutes, default 0  | Requires at least two items and a value greater than 0            |
+| Interface surface | 20–100%, default 72%      | Adjusts the opacity of readable Codex surfaces                    |
+| Interface blur    | 0–24 px, default 0        | Blurs the readable interface layer                                |
 
 Video and Scene pause by default when their own page reports that it is hidden, then resume when visible. The contents of an offline Web sandbox control its own frame rate and pause behavior.
 
