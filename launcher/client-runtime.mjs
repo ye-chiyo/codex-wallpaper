@@ -17,6 +17,8 @@ function createRuntimeStyles(rootId, controlsId) {
   const topInset = "var(--codex-wallpaper-top-inset, 0px)";
   const topHeight = `calc(var(--app-shell-application-menu-height, 0px) + ${topInset})`;
   const scrollFade = "[aria-hidden='true'][class*='--app-shell-content-fade,']";
+  const paneFade =
+    "body [data-app-shell-main-pane] [data-app-shell-fade='true'][aria-hidden='true']";
   const workspace =
     "> [data-app-shell-workspace-row] > [data-app-shell-workspace]";
   const workspaceFrame = `body [data-app-shell-frame]:has(${workspace} > [data-app-shell-surface-backing])`;
@@ -350,6 +352,10 @@ function createRuntimeStyles(rootId, controlsId) {
         background-color: ${top};
         background-image: none;
       }
+      /* This titlebar starts at the menu edge, with no extra inset. */
+      ${workspaceFrame}[data-app-shell-application-menu-bar='true']:has([data-app-shell-titlebar][data-app-shell-application-menu-bar='true'])::before {
+        block-size: var(--app-shell-application-menu-height, 0px);
+      }
       ${workspaceFrame} [data-app-shell-titlebar] { background-color: ${top} !important; }
       ${rightTitlebar} {
         anchor-name: --codex-wallpaper-split-titlebar;
@@ -469,8 +475,10 @@ function createRuntimeStyles(rootId, controlsId) {
       body [data-composer-surface-variant]:focus-within { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--app-color-text-foreground, rgb(245 245 250)) 32%, transparent), 0 12px 32px rgb(0 0 0 / .16) !important; }
       body [data-app-shell-main-content-top-fade] > [aria-hidden='true'] { background-image: linear-gradient(${canvas}, transparent) !important; }
       /* Fade the scrolling content without painting over the wallpaper. */
-      body [data-app-shell-main-content-layout] ${scrollFade} { background-image: none !important; }
-      body [data-app-shell-main-content-layout] :has(> ${scrollFade}) [data-app-action-timeline-scroll] {
+      body [data-app-shell-main-content-layout] ${scrollFade},
+      ${paneFade} { background-image: none !important; }
+      body [data-app-shell-main-content-layout] :has(> ${scrollFade}) [data-app-action-timeline-scroll],
+      ${paneFade} + [data-app-shell-focus-area='main'] [data-app-action-timeline-scroll] {
         mask-image: linear-gradient(transparent, black var(--app-shell-content-fade-height, 40px));
       }
       body [data-thread-scroll-footer] [class~='bg-surface']:not([data-composer-surface-variant], [data-composer-surface-variant] *, [data-pip-obstacle='thread-footer-leading'], [data-pip-obstacle='thread-footer-leading'] *) { background-color: transparent !important; }

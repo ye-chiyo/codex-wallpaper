@@ -1900,6 +1900,41 @@ test("dedicated startup reveals wallpaper and controls after the active Codex in
   );
 });
 
+test("a fixed titlebar meets the menu and only scrolling messages fade", async (t) => {
+  const fixture = await startHtmlFixture(`
+    <body style="margin:0">
+    <div data-app-shell-frame data-app-shell-application-menu-bar="true"
+         style="--app-shell-application-menu-height:36px;--app-shell-titlebar-height:8px">
+      <div data-app-shell-workspace-row><div data-app-shell-workspace>
+        <div data-app-shell-surface-backing></div>
+        <header data-app-shell-titlebar data-app-shell-application-menu-bar="true" style="position:fixed;top:36px;height:46px"></header>
+        <div data-app-shell-main-pane>
+          <div data-app-shell-fade="true" aria-hidden="true" style="background-image:linear-gradient(black,transparent)"></div>
+          <div data-app-shell-focus-area="main"><div data-app-action-timeline-scroll></div></div>
+        </div>
+      </div></div>
+    </div></body>`);
+  const { port, options } = await startRuntimeFixture(
+    t,
+    { library: [] },
+    fixture
+  );
+  await applyStaticBackground(port, options);
+  const state = await evaluateInPage(
+    port,
+    `({
+    menuEnd: getComputedStyle(document.querySelector("[data-app-shell-frame]"), "::before").height,
+    headerStart: getComputedStyle(document.querySelector("header")).top,
+    background: getComputedStyle(document.querySelector("[data-app-shell-fade]")).backgroundImage,
+    mask: getComputedStyle(document.querySelector("[data-app-action-timeline-scroll]")).maskImage
+  })`,
+    options
+  );
+  assert.equal(state.menuEnd, state.headerStart);
+  assert.equal(state.background, "none");
+  assert.match(state.mask, /linear-gradient/);
+});
+
 test("window chrome keeps wallpaper sharp and native titlebar interactive", async (t) => {
   const fixture = await startChromeFixture();
   const { port, options } = await startRuntimeFixture(
