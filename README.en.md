@@ -4,10 +4,10 @@
 
 ## Download and install
 
-**[Download for Windows x64 · v1.1.0](https://github.com/ye-chiyo/codex-wallpaper/releases/download/v1.1.0/CodexWallpaper-1.1.0-x64.exe)** · [SHA-256](https://github.com/ye-chiyo/codex-wallpaper/releases/download/v1.1.0/CodexWallpaper-1.1.0-x64.exe.sha256) · [Release notes](https://github.com/ye-chiyo/codex-wallpaper/releases/tag/v1.1.0)
+**[Download for Windows x64 · v1.1.1](https://github.com/ye-chiyo/codex-wallpaper/releases/download/v1.1.1/CodexWallpaper-1.1.1-x64.exe)** · [SHA-256](https://github.com/ye-chiyo/codex-wallpaper/releases/download/v1.1.1/CodexWallpaper-1.1.1-x64.exe.sha256) · [Release notes](https://github.com/ye-chiyo/codex-wallpaper/releases/tag/v1.1.1)
 
 1. Sign in once with the official Windows x64 Codex app, save your work and exit completely.
-2. Verify the SHA-256 above, then double-click **CodexWallpaper-1.1.0-x64.exe**. The installer is unsigned. Keep Windows protections enabled. Setup includes Node and installs for the current user without a terminal. Login startup is off by default. You can migrate a recognized ZIP startup shortcut.
+2. Verify the SHA-256 above, then double-click **CodexWallpaper-1.1.1-x64.exe**. The installer is unsigned. Keep Windows protections enabled. Setup includes Node and installs for the current user without a terminal. Login startup is off by default. You can migrate a recognized ZIP startup shortcut.
 3. Open **Codex Wallpaper** from Start or the desktop. Use the profile menu or **Alt+Shift+S** for settings and **Alt+Shift+W** to disable or restore. If incompatible, use the official entry.
 4. Exit before upgrading in place. Windows Installed apps keeps your data on uninstall by default. For a full reset, first confirm the clear action twice in wallpaper settings, then exit and choose to remove previews and logs during uninstall. Skipping the first step leaves imported copies and preferences intact.
 

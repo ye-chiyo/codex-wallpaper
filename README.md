@@ -4,10 +4,10 @@
 
 ## 下载与安装
 
-**[下载 Windows x64 安装包 · v1.1.0](https://github.com/ye-chiyo/codex-wallpaper/releases/download/v1.1.0/CodexWallpaper-1.1.0-x64.exe)** · [SHA-256](https://github.com/ye-chiyo/codex-wallpaper/releases/download/v1.1.0/CodexWallpaper-1.1.0-x64.exe.sha256) · [版本说明](https://github.com/ye-chiyo/codex-wallpaper/releases/tag/v1.1.0)
+**[下载 Windows x64 安装包 · v1.1.1](https://github.com/ye-chiyo/codex-wallpaper/releases/download/v1.1.1/CodexWallpaper-1.1.1-x64.exe)** · [SHA-256](https://github.com/ye-chiyo/codex-wallpaper/releases/download/v1.1.1/CodexWallpaper-1.1.1-x64.exe.sha256) · [版本说明](https://github.com/ye-chiyo/codex-wallpaper/releases/tag/v1.1.1)
 
 1. 在 Windows x64 上用官方入口登录 Codex 一次，保存工作后完全退出。
-2. 核对上方 SHA-256，双击 **CodexWallpaper-1.1.0-x64.exe** 安装。安装包未签名，请保持 Windows 安全防护开启。仅为当前用户安装，内置 Node，无需打开终端。登录自启默认关闭，可选择迁移已识别的 ZIP 版自启项。
+2. 核对上方 SHA-256，双击 **CodexWallpaper-1.1.1-x64.exe** 安装。安装包未签名，请保持 Windows 安全防护开启。仅为当前用户安装，内置 Node，无需打开终端。登录自启默认关闭，可选择迁移已识别的 ZIP 版自启项。
 3. 从桌面或开始菜单打开 **Codex Wallpaper**。在个人菜单选择“壁纸设置”，也可按 `Alt+Shift+S`。按 `Alt+Shift+W` 停用或恢复。版本不兼容时使用官方入口。
 4. 升级前退出应用，在原位置安装。通过 Windows「已安装的应用」卸载，默认保留数据。彻底清理时，先在壁纸设置中两次确认“停用并清除本项目数据”，再退出并卸载，按提示清除预览与日志。未执行第一步时导入副本和设置仍会保留。
 

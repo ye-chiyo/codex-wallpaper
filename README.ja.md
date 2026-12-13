@@ -4,10 +4,10 @@
 
 ## ダウンロードとインストール
 
-**[Windows x64 版をダウンロード · v1.1.0](https://github.com/ye-chiyo/codex-wallpaper/releases/download/v1.1.0/CodexWallpaper-1.1.0-x64.exe)** · [SHA-256](https://github.com/ye-chiyo/codex-wallpaper/releases/download/v1.1.0/CodexWallpaper-1.1.0-x64.exe.sha256) · [リリースノート](https://github.com/ye-chiyo/codex-wallpaper/releases/tag/v1.1.0)
+**[Windows x64 版をダウンロード · v1.1.1](https://github.com/ye-chiyo/codex-wallpaper/releases/download/v1.1.1/CodexWallpaper-1.1.1-x64.exe)** · [SHA-256](https://github.com/ye-chiyo/codex-wallpaper/releases/download/v1.1.1/CodexWallpaper-1.1.1-x64.exe.sha256) · [リリースノート](https://github.com/ye-chiyo/codex-wallpaper/releases/tag/v1.1.1)
 
 1. Windows x64 の公式 Codex に一度ログインし、作業を保存して完全に終了します。
-2. 上記の SHA-256 を照合し、**CodexWallpaper-1.1.0-x64.exe** をダブルクリックします。未署名のため、配布元を確認し、Windows の保護を有効にしてください。Node を同梱し、端末を開かずに現在のユーザー専用でインストールできます。自動起動は既定で無効です。認識された ZIP 版の起動項目は移行できます。
+2. 上記の SHA-256 を照合し、**CodexWallpaper-1.1.1-x64.exe** をダブルクリックします。未署名のため、配布元を確認し、Windows の保護を有効にしてください。Node を同梱し、端末を開かずに現在のユーザー専用でインストールできます。自動起動は既定で無効です。認識された ZIP 版の起動項目は移行できます。
 3. デスクトップまたはスタートから **Codex Wallpaper** を開きます。プロフィールメニューか **Alt+Shift+S** で設定を開き、**Alt+Shift+W** で無効化・復元します。非対応の場合は公式入口を使ってください。
 4. 更新前に終了し、同じ場所に上書きします。「インストールされているアプリ」からの削除ではデータを保持します。完全に消去する場合は、先に壁紙設定で削除を二度確認し、終了後にアンインストールでプレビューとログを削除してください。最初の操作を省くと取り込んだコピーと設定は残ります。
 
