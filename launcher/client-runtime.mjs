@@ -3575,8 +3575,21 @@ function createCodexWallpaperRuntime(
         "display:block;width:100%;padding:8px 12px;text-align:start;color:inherit;cursor:pointer";
       entry.textContent = "壁纸设置 · Alt+Shift+S";
       entry.onclick = () => {
-        trigger.click();
-        if (panel && !panel.classList.contains("open")) void togglePanel();
+        // Let the native menu release its focus trap before opening the panel.
+        menu.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "Escape",
+            code: "Escape",
+            bubbles: true,
+            cancelable: true,
+          })
+        );
+        requestAnimationFrame(() => {
+          if (events.signal.aborted || !panel?.isConnected) return;
+          if (!panel.classList.contains("open")) void togglePanel();
+          panelReturnFocus = trigger;
+          panel.focus({ preventScroll: true });
+        });
       };
       menu.append(entry);
     }

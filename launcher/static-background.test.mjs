@@ -7617,12 +7617,24 @@ test("the read-only profile account row retains its native opacity and cursor wh
 
   await applyStaticBackground(port, options);
   assert.deepEqual(await rows(), enabled);
-  assert.equal(
-    await read(
-      `document.querySelector("[data-wallpaper-settings-entry]")?.click(); !!document.querySelector("[data-codex-wallpaper-panel].open")`
-    ),
-    true
+  assert.deepEqual(
+    await read(`(async () => {
+      const trigger = document.getElementById("profile-trigger");
+      const menu = document.getElementById("profile-menu");
+      menu.addEventListener("keydown", (event) => {
+        if (event.key !== "Escape") return;
+        trigger.setAttribute("aria-expanded", "false");
+        menu.dataset.state = "closed";
+        trigger.focus();
+      });
+      document.querySelector("[data-wallpaper-settings-entry]").click();
+      await new Promise(requestAnimationFrame);
+      return [menu.dataset.state, document.activeElement.matches("[data-codex-wallpaper-panel].open")];
+    })()`),
+    ["closed", true]
   );
+  await read(`document.getElementById("profile-trigger").setAttribute("aria-expanded","true");
+    document.getElementById("profile-menu").dataset.state = "open"`);
   await read("globalThis.__codexWallpaperApi.disable(false)");
   assert.equal(
     await read(
