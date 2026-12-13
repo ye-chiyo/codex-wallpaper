@@ -46,6 +46,24 @@ exit 17
     }
     Write-Host 'Passed: GUI launcher calls its Windows PowerShell script once without a console.'
 
+    # Installed entry must locate its own script even with a different working directory.
+    $installed = Join-Path $root 'Wallpaper Setup Entry.exe'
+    & $compiler /nologo /define:INSTALLED /target:winexe /optimize+ @references "/out:$installed" $source
+    if ($LASTEXITCODE) { throw 'Installed launcher compilation failed.' }
+    @'
+param([switch]$Launch,[switch]$Unattended,[switch]$Installed)
+if (-not ($Installed -and $Launch)) { exit 4 }
+if ($Unattended) { exit 19 }
+exit 18
+'@ | Set-Content -LiteralPath (Join-Path $root 'Start-CodexWallpaper.ps1') -Encoding UTF8
+    foreach ($code in 18,19) {
+        $params = @{FilePath=$installed; PassThru=$true}
+        if ($code -eq 19) { $params.ArgumentList = '--startup' }
+        $process = Start-Process @params
+        try {
+            if (-not $process.WaitForExit(10000) -or $process.ExitCode -ne $code) { throw "Installed launch failed for $code." }
+        } finally { $process.Dispose() }
+    }
     Add-Type -TypeDefinition @'
 public static class DesktopFailureDialogProbe {
     private delegate bool Visit(System.IntPtr window, System.IntPtr unused);
@@ -109,6 +127,9 @@ exit 9
         while ($dialog -eq [IntPtr]::Zero -and $clock.ElapsedMilliseconds -lt 5000) {
             Start-Sleep -Milliseconds 50
             $dialog = [DesktopFailureDialogProbe]::Find($process.Id, $failureTitle)
+            if ($dialog -ne [IntPtr]::Zero -and ![DesktopFailureDialogProbe]::AllText($dialog).Contains($message)) {
+                $dialog = [IntPtr]::Zero
+            }
         }
         if ($dialog -eq [IntPtr]::Zero) { throw 'Failure dialog did not appear.' }
         if (-not [DesktopFailureDialogProbe]::AllText($dialog).Contains($message)) {
@@ -119,7 +140,7 @@ exit 9
             throw 'Failure dialog did not return the launcher exit code.'
         }
     } finally {
-        if (-not $process.HasExited) { $process.Kill() }
+        if (-not $process.HasExited) { $process.Kill(); $process.WaitForExit() }
         $process.Dispose()
         $env:CODEX_WALLPAPER_SUPPRESS_ERROR_UI = '1'
     }

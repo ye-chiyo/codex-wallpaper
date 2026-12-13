@@ -2,8 +2,17 @@
 
 [简体中文](README.md) | [English](README.en.md) | [日本語](README.ja.md)
 
-> **项目状态：Windows 开发候选。** 自动测试覆盖启动校验、素材导入、停用和清理。在 x64 Codex `26.1117.3838.0` 上，较早的发布快照已实测专用冷启动、设置恢复和清理后返回官方入口。本次改动的实机复测已于 2026-11-25 通过用户人工验收；登录启动和长期运行仍待验收。当前候选只支持一个经核验的 Codex 主窗口。[候选验收记录](docs/planning/codex-wallpaper-candidate.md)
->
+## 下载与安装
+
+[打开 GitHub Releases](https://github.com/ye-chiyo/codex-wallpaper/releases/latest)。请以发布页实际附件为准。v1.0.0 提供 ZIP，以下 v1.1.0 安装版仍在验证，尚未正式发布。
+
+1. 在 Windows x64 上用官方入口登录 Codex 一次，保存工作后完全退出。
+2. 安装版发布后下载 **CodexWallpaper-1.1.0-x64.exe**，核对 SHA-256。候选包未签名，请核对来源，不要关闭系统保护。双击安装，仅当前用户生效，无需另外安装 Node。登录启动默认关闭，旧 ZIP 启动项可选择迁移。
+3. 从桌面或开始菜单打开 **Codex Wallpaper**。在个人菜单选择“壁纸设置”，也可按 `Alt+Shift+S`。按 `Alt+Shift+W` 停用或恢复。版本不兼容时使用官方入口。
+4. 升级前退出应用，在原位置安装。通过 Windows「已安装的应用」卸载，默认保留数据。彻底清理时，先在壁纸设置中两次确认“停用并清除本项目数据”，再退出并卸载，按提示清除预览与日志。未执行第一步时导入副本和设置仍会保留。
+
+以下命令及开发工具要求适用于 ZIP 和源码。
+
 > **非官方工具：** 这不是 OpenAI 官方功能，也不代表 OpenAI 对兼容性或安全性的认可。它通过独立启动器核验本机 Codex 后，向主界面加入本地壁纸和界面适配。
 >
 > 参考材料：[架构说明](docs/architecture.md) · [Windows 开发候选发布说明](docs/releases/codex-wallpaper-windows-candidate.md)
@@ -32,7 +41,7 @@ Codex Wallpaper 面向 Windows 版 Codex 桌面端，把本地图片、视频、
 | 快捷键                      | 在 Codex 页面中用 `Alt+Shift+S` 打开或收起设置，`Alt+Shift+W` 停用或恢复壁纸              | 浏览器夹具和已有实机记录覆盖恢复。快捷键需窗口焦点                                   |
 | Windows 登录启动（可选）    | 可创建、查询和撤销当前用户的一个 Startup 快捷方式                                         | 临时目录夹具通过。真实登录、注销、重启和重复触发待验                                 |
 
-## 环境要求
+## 环境要求 (ZIP)
 
 | 项目       | 要求                                                                                        |
 | ---------- | ------------------------------------------------------------------------------------------- |
@@ -51,7 +60,7 @@ Codex Wallpaper 面向 Windows 版 Codex 桌面端，把本地图片、视频、
 
 启动器核对完整包名、应用登记 `OpenAI.Codex_2p2nqsd0c76g0!App`、原 EXE 的 SHA-256、日常 profile、唯一主进程和主界面。已登记包与摘要完全一致时走快速路径；可信但未登记的版本进入主界面兼容探测；未知或不可信包、已登记包的摘要漂移和多主进程均在接入前失败关闭，保留原界面。实机和夹具结果见[候选验收记录](docs/planning/codex-wallpaper-candidate.md)。
 
-## 快速开始
+## 快速开始 (ZIP)
 
 在 PowerShell 中按顺序操作。
 

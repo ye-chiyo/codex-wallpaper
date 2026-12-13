@@ -1,5 +1,8 @@
 import { createHash } from "node:crypto";
 
+const profileTrigger =
+  'button[aria-haspopup="menu"][aria-expanded="true"]:is([aria-label="打开个人资料菜单"],[aria-label="Open profile menu"],[aria-label="プロフィールメニューを開く"])';
+
 function createRuntimeStyles(rootId, controlsId) {
   const surface = "var(--app-color-background-surface, rgb(24 24 28))";
   const under = "var(--app-color-background-surface-under, rgb(12 12 16))";
@@ -17,17 +20,19 @@ function createRuntimeStyles(rootId, controlsId) {
   const workspace =
     "> [data-app-shell-workspace-row] > [data-app-shell-workspace]";
   const workspaceFrame = `body [data-app-shell-frame]:has(${workspace} > [data-app-shell-surface-backing])`;
-  const chatLayout = "[data-app-shell-main-content-layout]";
+  const chatLayout =
+    ":is([data-app-shell-main-content-layout], [class~='pt-(--app-shell-header-height)'] > [data-app-shell-main-pane])";
   const rightFocus =
     "[data-app-shell-main-surface] [data-app-shell-focus-area='right-panel']";
-  const paneViewport = "[data-app-shell-pane-content-viewport]";
+  const paneViewport =
+    ":is([data-app-shell-pane-content-viewport], [data-app-shell-tabs])";
   const rightViewport = `${rightFocus} ${paneViewport}`;
   const rightBody = `${rightFocus}:has(${paneViewport})`;
   const rightTitlebar = `${workspaceFrame}:has(${rightViewport}) [data-app-shell-titlebar]:has([data-app-shell-workspace-layout-toggle='right-panel'])`;
   const splitTitlePaint = `html:has(${rightViewport}) #${rootId} [data-codex-wallpaper-layer]`;
   const panelColor =
     "color-mix(in srgb, var(--codex-wallpaper-panel-base) 96%, transparent)";
-  const profileAccountRow = `body:has(button[aria-haspopup='menu'][aria-expanded='true']:is([aria-label='打开个人资料菜单'], [aria-label='Open profile menu']))
+  const profileAccountRow = `body:has(${profileTrigger})
         [role='menu'][data-radix-menu-content][data-state='open'] > :first-child > [role='presentation']:first-child
         > [role='menuitem'][aria-disabled='true'][data-disabled]:only-child:has(> [data-menu-row-content] > [data-leading-icon-slot='menu'])`;
   return `
@@ -337,6 +342,7 @@ function createRuntimeStyles(rootId, controlsId) {
         background-image: none !important;
       }
       ${workspaceFrame} ${workspace} > [data-app-shell-left-panel-appearance] {
+        backdrop-filter: var(--codex-wallpaper-project-sidebar-blur);
         background-color: ${surfaceColor("var(--codex-wallpaper-surface-base)", "left")} !important;
       }
       ${workspaceFrame}[data-app-shell-application-menu-bar='true']::before {
@@ -396,13 +402,26 @@ function createRuntimeStyles(rootId, controlsId) {
       ${workspaceFrame} ${rightBody} :is([class~='bg-surface'][class*='--diffs-editor-selection-bg'], [data-testid='diff-preview-scroll'], [data-thread-find-target='review']:not([class~='electron:bg-surface'])) {
         background-color: transparent !important;
       }
+      body [data-app-shell-main-surface] .bg-surface:has(> [data-profile-scroll]) { background-color: transparent !important; }
+      ${menuFrame}:has([data-settings-nav-scroll-container])::before {
+        block-size: var(--app-shell-application-menu-height, 0px);
+        background: ${top};
+      }
+      body [data-app-shell-main-surface] .sticky.bg-surface[class~='after:from-surface'] {
+        background: color-mix(in srgb, ${surface} 35%, transparent) !important;
+        backdrop-filter: blur(12px);
+      }
+      body [data-app-shell-main-surface] .sticky.bg-surface[class~='after:from-surface']::after {
+        background: transparent !important;
+      }
       /* Resolve the settings route once before matching its descendant rules. */
-      body [data-app-shell-feature-navigation='true']:has([data-settings-nav-scroll-container]) { --codex-wallpaper-native-settings: active; }
+      body [data-app-shell-feature-navigation]:has([data-settings-nav-scroll-container]) { --codex-wallpaper-native-settings: active; }
       @container style(--codex-wallpaper-native-settings: active) {
-        body [data-app-shell-feature-navigation='true'] {
-          & main[data-app-shell-main-surface] :where([class~='electron:bg-surface']) { background-color: ${surfaceColor("var(--codex-wallpaper-settings-canvas-base)", "settings-canvas")} !important; }
+        body [data-app-shell-feature-navigation] {
+          & main[data-app-shell-main-surface] { background-color: ${surfaceColor("var(--codex-wallpaper-settings-canvas-base)", "settings")} !important; }
+          & main[data-app-shell-main-surface] :where([class~='electron:bg-surface']) { background-color: transparent !important; }
           & main[data-app-shell-main-surface] :where([class~='rounded-2xl'][class~='border-default']) {
-            background-color: ${surfaceColor("var(--codex-wallpaper-settings-card-base)", "settings-card")} !important;
+            background-color: transparent !important;
             border-color: var(--codex-wallpaper-line-strong) !important;
             border-radius: var(--codex-wallpaper-radius) !important;
             --color-border: var(--codex-wallpaper-line);
@@ -465,7 +484,8 @@ function createRuntimeStyles(rootId, controlsId) {
       body [data-app-shell-trailing-sidebar] [data-testid='diff-preview-scroll'] .composer-diff-simple-line { background-color: color-mix(in srgb, var(--app-color-background-surface-under, rgb(12 12 16)) 78%, transparent) !important; border-radius: var(--codex-wallpaper-radius-sm); }
       html:has(> #${rootId}) body [data-app-shell-main-surface] aside[data-app-shell-focus-area='right-panel']:has([role='tabpanel']) {
         background-color: color-mix(in srgb, var(--app-color-background-surface, rgb(24 24 28)) 86%, transparent) !important;
-        backdrop-filter: var(--codex-wallpaper-right-blur);
+        &:not(:has(${paneViewport})) { backdrop-filter: var(--codex-wallpaper-right-blur); }
+        &:has([data-app-shell-tabs]) { background-color: ${right} !important; }
         box-shadow: inset 1px 0 0 var(--codex-wallpaper-line);
         & [role='tablist'] { background-color: transparent !important; box-shadow: inset 0 -1px 0 var(--codex-wallpaper-line); }
         & :where([class~='electron:bg-surface']) { background-color: var(--codex-wallpaper-raised) !important; }
@@ -525,7 +545,7 @@ export function runtimeSource(
   );
   return `(${createCodexWallpaperRuntime.toString()})(${JSON.stringify(
     payload
-  )}, ${JSON.stringify(css)}, ${JSON.stringify(candidateIdentity())}, ${JSON.stringify(hostReady)}, ${JSON.stringify(waitForMainInterface)}, ${JSON.stringify(desktopStartup)})`;
+  )}, ${JSON.stringify(css)}, ${JSON.stringify(candidateIdentity())}, ${JSON.stringify(hostReady)}, ${JSON.stringify(waitForMainInterface)}, ${JSON.stringify(desktopStartup)}, ${JSON.stringify(profileTrigger)})`;
 }
 
 function createCodexWallpaperRuntime(
@@ -534,7 +554,8 @@ function createCodexWallpaperRuntime(
   identity,
   initialHostReady = false,
   waitForMainInterface = false,
-  desktopStartup = false
+  desktopStartup = false,
+  triggerSelector
 ) {
   const rootId = "codex-wallpaper-p1";
   const controlsId = "codex-wallpaper-p1-controls";
@@ -542,7 +563,6 @@ function createCodexWallpaperRuntime(
   const configKey = "codex-wallpaper-p1-config";
   const dbName = "codex-wallpaper-media";
   const dbStore = "media";
-  const settingsPanelOverlayOpacity = 0;
   let interfaceRules = [];
 
   const defaults = {
@@ -568,6 +588,7 @@ function createCodexWallpaperRuntime(
         left: null,
         sidebar: null,
         right: null,
+        settings: null,
       },
       fps: 30,
       volume: 0,
@@ -665,7 +686,6 @@ function createCodexWallpaperRuntime(
         if (!value || typeof value !== "object" || Array.isArray(value))
           return { error: "surfaceOverrides 结构无效" };
         for (const [scope, override] of Object.entries(value)) {
-          if (scope === "settings") continue;
           if (!surfaceScopes.has(scope))
             return { error: `surfaceOverrides 包含未知分区：${scope}` };
           if (
@@ -1437,6 +1457,7 @@ function createCodexWallpaperRuntime(
     const overrides = config.settings.surfaceOverrides || {};
     if (hasSurfaceOverride(scope))
       return Math.max(0, Math.min(100, Number(overrides[scope])));
+    if (scope === "settings") return 55;
     const factor = { chat: 0.25, sidebar: 1, right: 0 }[scope];
     return Math.min(100, Math.round(globalOpacity * (factor ?? 1)));
   }
@@ -1474,9 +1495,7 @@ function createCodexWallpaperRuntime(
       "left-opacity": `${surfaceOpacityValue("left")}%`,
       "sidebar-opacity": `${surfaceOpacityValue("sidebar")}%`,
       "right-opacity": `${surfaceOpacityValue("right")}%`,
-      "settings-opacity": `${settingsPanelOverlayOpacity}%`,
-      "settings-canvas-opacity": `${settingsPanelOverlayOpacity}%`,
-      "settings-card-opacity": `${settingsPanelOverlayOpacity}%`,
+      "settings-opacity": `${surfaceOpacityValue("settings")}%`,
       "settings-blur": blurFilter(config.settings.interfaceBlur),
       "chat-blur": blurFilter(config.settings.chatBlur),
       "right-blur": blurFilter(config.settings.rightBlur),
@@ -3358,7 +3377,8 @@ function createCodexWallpaperRuntime(
         surfaceOverrideControl("聊天区", "chat"),
         surfaceOverrideControl("左侧面板", "left"),
         surfaceOverrideControl("侧栏与顶部", "sidebar"),
-        surfaceOverrideControl("右侧面板", "right")
+        surfaceOverrideControl("右侧面板", "right"),
+        surfaceOverrideControl("设置栏", "settings")
       );
       const picture = settingsGroup(
         "壁纸画面",
@@ -3437,6 +3457,13 @@ function createCodexWallpaperRuntime(
     }
   }
 
+  function clearPreferences() {
+    clearTimeout(configSaveTimer);
+    configSaveTimer = null;
+    pendingConfigFields.clear();
+    config = { ...structuredClone(defaults), enabled: false };
+  }
+
   async function resetAll() {
     const requestId = crypto.randomUUID();
     resetWarning = null;
@@ -3485,8 +3512,10 @@ function createCodexWallpaperRuntime(
     cancelRuntimeWork(true);
     removeMountedRuntime();
     imported = [];
-    config = { ...structuredClone(defaults), enabled: false };
-    saveConfig();
+    clearPreferences();
+    localStorage.removeItem("codex-wallpaper-guide");
+    localStorage.removeItem(configKey);
+    publishStartupPreview();
     installHotkey();
     if (peers.unresponsive)
       resetWarning = `项目数据已清除；${peers.unresponsive} 个窗口未响应，请关闭它们后复核导入库`;
@@ -3521,7 +3550,73 @@ function createCodexWallpaperRuntime(
     });
   }
 
+  function bindProfileEntry() {
+    const events = new AbortController();
+    let entry;
+    function attach(trigger) {
+      const menu = document.getElementById(
+        trigger.getAttribute("aria-controls")
+      );
+      if (
+        !menu?.matches(
+          '[role="menu"][data-radix-menu-content][data-state="open"]'
+        ) ||
+        !trigger.id ||
+        menu.getAttribute("aria-labelledby") !== trigger.id ||
+        menu.contains(entry ?? null)
+      )
+        return;
+      entry?.remove();
+      entry = document.createElement("button");
+      entry.type = "button";
+      entry.dataset.wallpaperSettingsEntry = "";
+      entry.setAttribute("role", "menuitem");
+      entry.style.cssText =
+        "display:block;width:100%;padding:8px 12px;text-align:start;color:inherit;cursor:pointer";
+      entry.textContent = "壁纸设置 · Alt+Shift+S";
+      entry.onclick = () => {
+        // Let the native menu release its focus trap before opening the panel.
+        menu.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "Escape",
+            code: "Escape",
+            bubbles: true,
+            cancelable: true,
+          })
+        );
+        requestAnimationFrame(() => {
+          if (events.signal.aborted || !panel?.isConnected) return;
+          if (!panel.classList.contains("open")) void togglePanel();
+          panelReturnFocus = trigger;
+          panel.focus({ preventScroll: true });
+        });
+      };
+      menu.append(entry);
+    }
+    function check(event) {
+      const menu = event.target.closest?.(
+        '[role="menu"][data-radix-menu-content]'
+      );
+      if (!menu) return;
+      const trigger = document.getElementById(
+        menu.getAttribute("aria-labelledby")
+      );
+      if (trigger?.matches(triggerSelector)) attach(trigger);
+    }
+    for (const type of ["focusin", "pointerover"])
+      document.addEventListener(type, check, {
+        capture: true,
+        signal: events.signal,
+      });
+    document.querySelectorAll(triggerSelector).forEach(attach);
+    return () => {
+      events.abort();
+      entry?.remove();
+    };
+  }
+
   function bindUsageMenuInteraction() {
+    const removeProfileEntry = bindProfileEntry();
     const events = new AbortController();
     const marker = "data-codex-wallpaper-usage-action";
     const usageLabels = new Set([
@@ -3618,6 +3713,7 @@ function createCodexWallpaperRuntime(
     }
     return () => {
       events.abort();
+      removeProfileEntry();
       restoreRows();
     };
   }
@@ -4398,6 +4494,22 @@ function createCodexWallpaperRuntime(
     dim.className = "dim";
     layer.append(media, dim);
     controls.append(buildPanel());
+    if (
+      waitForMainInterface &&
+      !localStorage.getItem("codex-wallpaper-guide")
+    ) {
+      const guide = document.createElement("button");
+      guide.type = "button";
+      guide.textContent =
+        "Alt+Shift+S 打开壁纸设置 · Alt+Shift+W 停用或恢复壁纸　知道了 ×";
+      guide.style.cssText =
+        "position:fixed;bottom:18px;left:50%;transform:translateX(-50%);max-width:90vw;padding:12px 16px;border-radius:12px;background:#20232bed;color:white;pointer-events:auto;cursor:pointer";
+      guide.onclick = () => {
+        localStorage.setItem("codex-wallpaper-guide", "1");
+        guide.remove();
+      };
+      controls.append(guide);
+    }
     document.documentElement.append(style, root, controls);
     root.append(layer);
     if (hostReady && config.engineOptions?.auto) requestEngine("auto");
@@ -4668,6 +4780,16 @@ function createCodexWallpaperRuntime(
     "storage",
     (event) => {
       if (event.key !== configKey && event.key !== null) return;
+      if (
+        event.key === configKey &&
+        event.newValue === null &&
+        localStorage.getItem(configKey) === null
+      ) {
+        clearPreferences();
+        imported = [];
+        void disable(false);
+        return;
+      }
       if (configSaveTimer || pendingConfigFields.size > 0) {
         const previous = config;
         const remote = readConfig();

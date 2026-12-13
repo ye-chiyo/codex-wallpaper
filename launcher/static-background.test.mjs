@@ -3200,9 +3200,9 @@ test("reset clears runtime assets, failures, previews and pending requests", asy
     `(async () => {
       const api = globalThis.__codexWallpaperApi;
       const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-      const resetConfig = JSON.parse(
-        localStorage.getItem("codex-wallpaper-p1-config")
-      );
+      if (localStorage.getItem("codex-wallpaper-p1-config") !== null)
+        throw Error("Reset left old preferences in the profile");
+      const resetConfig = {};
       resetConfig.enabled = true;
       resetConfig.active = { kind: "workshop", id: "old-web" };
       localStorage.setItem(
@@ -5913,7 +5913,7 @@ test("Codex form resets leave wallpaper settings controls visible and operable",
   );
   assert.equal(
     await evaluate(
-      'document.querySelector("[data-surface-override-value=settings]") === null'
+      'document.querySelector("[data-surface-override-value=settings]") !== null'
     ),
     true
   );
@@ -6044,9 +6044,9 @@ test("appearance controls update wallpaper and surface layers without reloading 
       const image = media.querySelector("img");
       const titlebar = document.querySelector("[data-app-shell-titlebar]");
       const settingsHost = document.createElement("div");
-      settingsHost.dataset.appShellFeatureNavigation = "true";
+      settingsHost.dataset.appShellFeatureNavigation = "false";
       settingsHost.innerHTML =
-        '<nav data-settings-nav-scroll-container></nav><main data-app-shell-main-surface><div class="electron:bg-surface">Settings</div></main>';
+        '<nav data-settings-nav-scroll-container></nav><main data-app-shell-main-surface><div data-settings-panel><div class="electron:bg-surface" style="background:#181818">Settings</div></div></main>';
       document.body.append(settingsHost);
       const settingsCanvas = settingsHost.querySelector(
         "[class~='electron:bg-surface']"
@@ -6205,6 +6205,12 @@ test("appearance controls update wallpaper and surface layers without reloading 
         setRange("rightBlur", value);
         return blurState();
       });
+      // The new tab page has a tab controller but no pane content viewport.
+      const viewport = right.querySelector("[data-app-shell-pane-content-viewport]");
+      viewport.removeAttribute("data-app-shell-pane-content-viewport");
+      await new Promise(requestAnimationFrame);
+      await new Promise(requestAnimationFrame);
+      const tabBlur = blurState();
       const rightBox = right.getBoundingClientRect();
       const rightBlurStyle = getComputedStyle(dimLayer, "::after");
       const titleTop = titlebar.getBoundingClientRect().top;
@@ -6214,6 +6220,7 @@ test("appearance controls update wallpaper and surface layers without reloading 
         ["width", rightBox.width],
         ["height", rightBox.bottom - titleTop]
       ].every(([property, value]) => Math.abs(parseFloat(rightBlurStyle[property]) - value) < 1);
+      viewport.setAttribute("data-app-shell-pane-content-viewport", "");
       setRange("rightBlur", "12");
       setRange("chatBlur", "12");
       setRange("interfaceBlur", "8");
@@ -6259,6 +6266,14 @@ test("appearance controls update wallpaper and surface layers without reloading 
       const settingsCanvasBefore = alphaOf(
         getComputedStyle(settingsCanvas).backgroundColor
       );
+      const settingsPaint = () => alphaOf(getComputedStyle(settingsHost.querySelector("main")).backgroundColor);
+      const settingsLevels = [settingsPaint()];
+      for (const value of [0, 38, 100]) {
+        setSurface("settings", String(value));
+        settingsLevels.push(settingsPaint());
+      }
+      panel.querySelector("[data-restore-surface='settings']").click();
+      settingsLevels.push(settingsPaint());
       const settingsCanvasAfter = alphaOf(
         getComputedStyle(settingsCanvas).backgroundColor
       );
@@ -6373,6 +6388,7 @@ test("appearance controls update wallpaper and surface layers without reloading 
         chatOnlyBlur,
         chatBlurMatchesLayout,
         rightOnlyBlur,
+        tabBlur,
         rightBlurMatchesLayout,
         syncedBlur: blurState(),
         projectBlurBefore,
@@ -6387,8 +6403,7 @@ test("appearance controls update wallpaper and surface layers without reloading 
           restores: restoredTopPaint === defaultTopPaint
         },
         settingsSurface: {
-          controlAbsent:
-            panel.querySelector("[data-surface-override-value='settings']") === null,
+          settingsLevels,
           effective: settingsCanvasAfter > 0
         },
         override,
@@ -6452,6 +6467,7 @@ test("appearance controls update wallpaper and surface layers without reloading 
       ["none", "none", "blur(24px)", "none"],
     ],
     rightBlurMatchesLayout: true,
+    tabBlur: ["none", "none", "blur(24px)", "none"],
     syncedBlur: ["blur(4px)", "blur(16px)", "blur(20px)", "none"],
     projectBlurBefore: "none",
     projectBlur: "blur(14px)",
@@ -6468,7 +6484,7 @@ test("appearance controls update wallpaper and surface layers without reloading 
     flushChatEdge: true,
     top: { changes: true, restores: true },
     settingsSurface: {
-      controlAbsent: true,
+      settingsLevels: [0.55, 0, 0.38, 1, 0.55],
       effective: false,
     },
     override: {
@@ -7542,11 +7558,36 @@ test("settings presets import export migration and scoped resets form a complete
   });
 });
 
+test("profile and sticky settings filters reveal wallpaper without fading controls", async (t) => {
+  const fixture =
+    await startHtmlFixture(`<div data-app-shell-frame data-app-shell-feature-navigation="false" data-app-shell-application-menu-bar="true">
+    <nav data-settings-nav-scroll-container></nav><main data-app-shell-main-surface>
+    <div class="bg-surface" style="background:#181818"><div data-profile-scroll></div></div>
+    <div class="sticky z-30 bg-surface after:from-surface -top-(--settings-scroll-padding,0px) pt-panel pb-2" style="background:#181818"><button style="background:red">Filter</button></div>
+    <div class="sticky z-30 bg-surface after:from-surface" style="background:#181818">Shared header</div>
+    </main></div>`);
+  const { port, options } = await startRuntimeFixture(
+    t,
+    { library: [] },
+    fixture
+  );
+  await applyStaticBackground(port, options);
+  const colors = await evaluateInPage(
+    port,
+    `[...document.querySelectorAll("main > div, button")].map(e=>getComputedStyle(e).backgroundColor)`,
+    options
+  );
+  assert.equal(colors[0], "rgba(0, 0, 0, 0)");
+  assert.notEqual(colors[1], "rgb(24, 24, 24)");
+  assert.equal(colors[2], "rgb(255, 0, 0)");
+  assert.notEqual(colors[3], "rgb(24, 24, 24)");
+});
+
 test("the read-only profile account row retains its native opacity and cursor when wallpaper is toggled", async (t) => {
   const fixture = await startHtmlFixture(`<!doctype html><meta charset="utf-8">
     <style>@layer utilities { .account { opacity: .9; cursor: default; } }</style>
-    <button aria-label="Open profile menu" aria-haspopup="menu" aria-expanded="true"></button>
-    <div role="menu" data-radix-menu-content data-state="open">
+    <button id="profile-trigger" aria-controls="profile-menu" aria-label="Open profile menu" aria-haspopup="menu" aria-expanded="true"></button>
+    <div id="profile-menu" aria-labelledby="profile-trigger" role="menu" data-radix-menu-content data-state="open">
       <div>
         <div role="presentation">
           <div id="account" class="account" role="menuitem" aria-disabled="true" data-disabled>
@@ -7576,7 +7617,31 @@ test("the read-only profile account row retains its native opacity and cursor wh
 
   await applyStaticBackground(port, options);
   assert.deepEqual(await rows(), enabled);
+  assert.deepEqual(
+    await read(`(async () => {
+      const trigger = document.getElementById("profile-trigger");
+      const menu = document.getElementById("profile-menu");
+      menu.addEventListener("keydown", (event) => {
+        if (event.key !== "Escape") return;
+        trigger.setAttribute("aria-expanded", "false");
+        menu.dataset.state = "closed";
+        trigger.focus();
+      });
+      document.querySelector("[data-wallpaper-settings-entry]").click();
+      await new Promise(requestAnimationFrame);
+      return [menu.dataset.state, document.activeElement.matches("[data-codex-wallpaper-panel].open")];
+    })()`),
+    ["closed", true]
+  );
+  await read(`document.getElementById("profile-trigger").setAttribute("aria-expanded","true");
+    document.getElementById("profile-menu").dataset.state = "open"`);
   await read("globalThis.__codexWallpaperApi.disable(false)");
+  assert.equal(
+    await read(
+      'document.querySelectorAll("[data-wallpaper-settings-entry]").length'
+    ),
+    0
+  );
   assert.deepEqual(await rows(), native);
   await read("globalThis.__codexWallpaperApi.enable(false)");
   assert.deepEqual(await rows(), enabled);
@@ -9003,7 +9068,7 @@ test("static background is single, removable and persists disabled", async (t) =
           localStorage.getItem("codex-wallpaper-p1-config")
         );
         return {
-          activeKind: saved.active.kind,
+          stored: saved,
           imported: globalThis.__codexWallpaperApi.state().importedCount,
           state: globalThis.__codexWallpaperApi.state().state,
           root: document.querySelectorAll("#${rootId}, #${controlRootId}").length
@@ -9011,7 +9076,7 @@ test("static background is single, removable and persists disabled", async (t) =
       })()`,
       options
     ),
-    { activeKind: "builtin", imported: 0, state: "disabled", root: 0 }
+    { stored: null, imported: 0, state: "disabled", root: 0 }
   );
   await evaluateInPage(
     port,
@@ -9755,6 +9820,7 @@ test("static background is single, removable and persists disabled", async (t) =
           left: null,
           sidebar: null,
           right: null,
+          settings: null,
         },
         fps: 15,
         volume: 0,
@@ -9895,6 +9961,7 @@ test("static background is single, removable and persists disabled", async (t) =
           left: null,
           sidebar: null,
           right: null,
+          settings: null,
         },
         fps: 15,
         volume: 0,

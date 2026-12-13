@@ -34,6 +34,15 @@ jobs:
             throw "Dependency installation failed with exit code $LASTEXITCODE."
           }
 
+      - name: Build and exercise the Windows installer
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          ./installer/build.ps1
+          ./installer/smoke.ps1
+
       - name: Verify Edge test dependency
         shell: powershell
         run: |
@@ -56,3 +65,12 @@ jobs:
             throw "Full test gate failed with exit code $LASTEXITCODE."
           }
           Write-Host 'Full test gate passed.'
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CodexWallpaper-windows-x64
+          if-no-files-found: error
+          include-hidden-files: true
+          path: |
+            .build/CodexWallpaper-*.exe
+            .build/CodexWallpaper-*.sha256
