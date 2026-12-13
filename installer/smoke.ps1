@@ -10,9 +10,21 @@ $entry = "$target\launcher\CodexWallpaper.exe"
 $startup = Join-Path ([Environment]::GetFolderPath('Startup')) 'Codex Wallpaper.lnk'
 $menu = Join-Path ([Environment]::GetFolderPath('Programs')) 'Codex Wallpaper.lnk'
 $desktop = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'Codex Wallpaper.lnk'
-$shell = New-Object -ComObject WScript.Shell
+$shell = New-Object -ComObject Shell.Application
+function Assert-Shortcut($path) {
+    if (!(Test-Path -LiteralPath $path)) { throw "Missing shortcut: $path" }
+    $folder = $shell.NameSpace((Split-Path -Parent $path))
+    $actual = $folder.ParseName((Split-Path -Leaf $path)).GetLink.Path
+    Write-Host "Shortcut $path -> $actual"
+    if (!$actual -or !(Test-Path -LiteralPath $actual)) { throw "Broken shortcut: $path" }
+    # Windows can expose an 8.3 path for a non-ASCII target on an English desktop.
+    & node.exe -e "const real=require('node:fs').realpathSync.native; if(real(process.argv[1]).toLowerCase()!==real(process.argv[2]).toLowerCase())process.exit(1)" $actual $entry
+    if ($LASTEXITCODE) { throw "Expected target: $entry" }
+}
 function Invoke-Setup($exe, $options) {
-    $process = Start-Process -FilePath $exe -WindowStyle Hidden -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART $options" -PassThru -Wait
+    $log = Join-Path $env:RUNNER_TEMP 'setup.log'
+    $process = Start-Process -FilePath $exe -WindowStyle Hidden -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=""$log"" $options" -PassThru -Wait
+    Select-String -LiteralPath $log -Pattern 'shortcut|\.lnk|error:|Exception message' | ForEach-Object { Write-Host $_.Line }
     if ($process.ExitCode) { throw "$exe failed: $($process.ExitCode)" }
 }
 foreach ($path in $target,$startup,$menu,$desktop) {
@@ -20,9 +32,8 @@ foreach ($path in $target,$startup,$menu,$desktop) {
 }
 Invoke-Setup $setup "/DIR=""$target"" /LANG=chinese"
 if (Test-Path -LiteralPath $startup) { throw 'Login startup must be opt-in.' }
-foreach ($path in $menu,$desktop) {
-    if ($shell.CreateShortcut($path).TargetPath -ne $entry) { throw "Broken shortcut: $path" }
-}
+Assert-Shortcut $menu
+Assert-Shortcut $desktop
 & "$PSScriptRoot\verify-runtime.ps1" -Launcher "$target\launcher"
 Invoke-Setup $setup '/LANG=japanese /TASKS=desktop,menu,startup'
 # Force a blocked upgrade failure with content distinguishable from the new payload.
@@ -37,7 +48,7 @@ try {
 if ((Get-FileHash $client).Hash -ne $before) { throw 'Upgrade damaged the previous release.' }
 & "$PSScriptRoot\verify-runtime.ps1" -Launcher "$target\launcher"
 Invoke-Setup $setup '/LANG=english'
-if ($shell.CreateShortcut($startup).TargetPath -ne $entry) { throw 'Upgrade lost startup preference.' }
+Assert-Shortcut $startup
 Invoke-Setup "$target\unins000.exe" ''
 foreach ($path in $entry,$startup,$menu,$desktop) {
     if (Test-Path -LiteralPath $path) { throw "Uninstall left $path" }
