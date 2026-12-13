@@ -4,24 +4,24 @@
 
 ## 下载与安装
 
-[打开 GitHub Releases](https://github.com/ye-chiyo/codex-wallpaper/releases/latest)。请以发布页实际附件为准。v1.0.0 提供 ZIP，以下 v1.1.0 安装版仍在验证，尚未正式发布。
+**[下载 Windows x64 安装包 · v1.1.0](https://github.com/ye-chiyo/codex-wallpaper/releases/download/v1.1.0/CodexWallpaper-1.1.0-x64.exe)** · [SHA-256](https://github.com/ye-chiyo/codex-wallpaper/releases/download/v1.1.0/CodexWallpaper-1.1.0-x64.exe.sha256) · [版本说明](https://github.com/ye-chiyo/codex-wallpaper/releases/tag/v1.1.0)
 
 1. 在 Windows x64 上用官方入口登录 Codex 一次，保存工作后完全退出。
-2. 安装版发布后下载 **CodexWallpaper-1.1.0-x64.exe**，核对 SHA-256。候选包未签名，请核对来源，不要关闭系统保护。双击安装，仅当前用户生效，无需另外安装 Node。登录启动默认关闭，旧 ZIP 启动项可选择迁移。
+2. 核对上方 SHA-256，双击 **CodexWallpaper-1.1.0-x64.exe** 安装。安装包未签名，请保持 Windows 安全防护开启。仅为当前用户安装，内置 Node，无需打开终端。登录自启默认关闭，可选择迁移已识别的 ZIP 版自启项。
 3. 从桌面或开始菜单打开 **Codex Wallpaper**。在个人菜单选择“壁纸设置”，也可按 `Alt+Shift+S`。按 `Alt+Shift+W` 停用或恢复。版本不兼容时使用官方入口。
 4. 升级前退出应用，在原位置安装。通过 Windows「已安装的应用」卸载，默认保留数据。彻底清理时，先在壁纸设置中两次确认“停用并清除本项目数据”，再退出并卸载，按提示清除预览与日志。未执行第一步时导入副本和设置仍会保留。
 
-以下命令及开发工具要求适用于 ZIP 和源码。
+安装向导支持简体中文、英语和日语。壁纸设置界面目前使用简体中文。
 
 > **非官方工具：** 这不是 OpenAI 官方功能，也不代表 OpenAI 对兼容性或安全性的认可。它通过独立启动器核验本机 Codex 后，向主界面加入本地壁纸和界面适配。
 >
-> 参考材料：[架构说明](docs/architecture.md) · [Windows 开发候选发布说明](docs/releases/codex-wallpaper-windows-candidate.md)
+> 参考材料：[架构说明](docs/architecture.md)
 
 ## 项目简介
 
 Codex Wallpaper 面向 Windows 版 Codex 桌面端，把本地图片、视频、Wallpaper Engine 本机素材和静态网页背景显示在 Codex 主界面后方，并调整聊天、工具卡片、侧栏、设置和输入区域的可读性与层次。
 
-项目不修改 Codex 安装包，也不替换账号或聊天数据。基础入口是 `launcher/Codex-Wallpaper.cmd`；测试者也可以按 [launcher/README.md](launcher/README.md) 中的可选说明自行构建 C# 桌面启动层。原 Codex 启动入口目前不能自动接入壁纸层，本项目不会替换或修改现有的 Codex、桌面或任务栏快捷方式。候选会先核对精确的 Codex 包版本、应用登记和原可执行文件摘要，不匹配时保持原界面。
+使用独立快捷方式启动，不修改官方 Codex 安装包、登录状态或聊天记录。随时可以返回官方入口。下方 ZIP 和源码说明供手动部署使用。
 
 自有源码公开供阅读，具体范围见[上游来源与许可证](#上游来源与许可证)。
 
@@ -37,7 +37,7 @@ Codex Wallpaper 面向 Windows 版 Codex 桌面端，把本地图片、视频、
 | Wallpaper Engine Scene      | 由 WebWallGL 渲染，失败或不支持时尝试作者预览                                             | 自动夹具已有覆盖。创意工坊样本兼容率和长期运行待验                                   |
 | Wallpaper Engine 离线 Web   | 在 `srcdoc` 沙箱中显示本机 HTML。外部资源会被屏蔽，依赖它们的页面可能显示不完整           | HTML 超过 512 KiB、无法读取或含 `<script>` 时尝试作者预览。联网 Web 不受支持         |
 | 界面适配和设置              | 适配聊天、工具卡片、代码/差异、侧栏、设置、输入框和弹层。提供壁纸库、播放设置、外观与预设 | 已有设置持久化、停用和恢复的实机记录。完整交互、主题和 DPI 组合待验                  |
-| 同源设置同步                | 在已注入的同源页面间同步设置事件，各页面独立判断可见性                                    | 浏览器夹具通过，隐藏 iframe 只验证设置事件。当前候选只接入一个经核验的主窗口         |
+| 同源设置同步                | 在已注入的同源页面间同步设置事件，各页面独立判断可见性                                    | 浏览器夹具通过，隐藏 iframe 只验证设置事件。当前版本只接入一个经核验的主窗口         |
 | 快捷键                      | 在 Codex 页面中用 `Alt+Shift+S` 打开或收起设置，`Alt+Shift+W` 停用或恢复壁纸              | 浏览器夹具和已有实机记录覆盖恢复。快捷键需窗口焦点                                   |
 | Windows 登录启动（可选）    | 可创建、查询和撤销当前用户的一个 Startup 快捷方式                                         | 临时目录夹具通过。真实登录、注销、重启和重复触发待验                                 |
 
@@ -134,7 +134,7 @@ powershell.exe -NoProfile -STA -File .\launcher\Start-CodexWallpaper.ps1
 1. 按 `Alt+Shift+S` 打开 `壁纸设置`，在 `壁纸库` 中选择内置背景、导入媒体或本机 Wallpaper Engine 项目。
 2. 点击封面切换壁纸。鼠标移到封面上或用 Tab 键聚焦，即可收藏或加入轮播。素材缺失或读取失败时，页面会跳过缺失项或保留当前画面。
 3. 使用星号按钮收藏，使用 `加入轮播` / `移除轮播` 管理播放列表。轮播至少需要两项，间隔为 0 分钟时关闭。
-4. 在 `播放设置` 调整 Scene 上限、静音、音量和轮播；在 `外观与预设` 调整画面、界面读底、分区覆盖，并可保存、导入、导出或恢复预设。已注入的同源页面会同步设置；当前候选不会接入第二个真实 Codex 主窗口。
+4. 在 `播放设置` 调整 Scene 上限、静音、音量和轮播；在 `外观与预设` 调整画面、界面读底、分区覆盖，并可保存、导入、导出或恢复预设。已注入的同源页面会同步设置；当前版本不会接入第二个真实 Codex 主窗口。
 5. 按 `Alt+Shift+W` 移除背景和设置面板；再次按下会恢复上次启用的素材和设置。
 
 外观参数：
@@ -168,15 +168,17 @@ powershell.exe -NoProfile -STA -File .\launcher\Start-CodexWallpaper.ps1
 
 ## 停用与卸载
 
-### 升级壁纸工具
+安装版请完全退出 Codex，在原位置运行新版安装包。卸载时在 Windows「已安装的应用」中选择 Codex Wallpaper，默认保留数据。
 
-先正常、完全退出旧的专用 Codex 实例，再更新源码、复查 Codex 包并重新安装锁定依赖。之后按[快速开始](#快速开始)重新运行专用 CMD。重复启动时，已核验的专用实例会被复用，已有普通实例会拒绝接入。若控制台报告 `Outcome: runtime-version-mismatch`，完全退出 Codex，再用新版专用 CMD 重开。启动器会保留已挂载的那一份壁纸运行时。
+### 升级壁纸工具 (ZIP)
+
+先正常、完全退出旧的专用 Codex 实例，再更新源码、复查 Codex 包并重新安装锁定依赖。之后按[快速开始](#快速开始-zip)重新运行专用 CMD。重复启动时，已核验的专用实例会被复用，已有普通实例会拒绝接入。若控制台报告 `Outcome: runtime-version-mismatch`，完全退出 Codex，再用新版专用 CMD 重开。启动器会保留已挂载的那一份壁纸运行时。
 
 ### 临时停用
 
 在有焦点的 Codex 窗口中按 `Alt+Shift+W`。再次按下可恢复上次的壁纸和设置。停用后壁纸层和播放器卸载，专用调试监听会在 Codex 实例完全退出时结束。
 
-### 清理和返回官方入口
+### 清理和返回官方入口 (ZIP)
 
 1. **先清除页内数据。** 在专用实例里按 `Alt+Shift+S`，打开 `外观与预设`。点击 `停用并清除本项目数据`，再点击 `再次点击确认清除`。这会停用壁纸并清除本项目的页内设置和 IndexedDB 导入素材。如果已临时停用，先用快捷键恢复以打开设置。
 2. **撤销登录启动。** 如果启用过，运行 `-DisableStartup`，再用 `-StartupStatus` 确认 `Status` 为 `disabled`。[登录启动命令](launcher/README.md#windows-登录启动)
@@ -198,18 +200,18 @@ powershell.exe -NoProfile -STA -File .\launcher\Start-CodexWallpaper.ps1
 
 ### 首次启动提示缺少日常配置
 
-如果控制台显示 `Expected daily profile directory is missing`，请用 Windows 开始菜单中的官方 Codex 入口完成[快速开始](#快速开始)第 4 步，然后重试专用 CMD。若仍报同样的错，先继续使用官方入口。无人值守模式下，这项失败对应回执中的 `daily-profile-missing`。
+如果控制台显示 `Expected daily profile directory is missing`，请用 Windows 开始菜单中的官方 Codex 入口完成[快速开始](#快速开始-zip)第 4 步，然后重试专用 CMD。若仍报同样的错，先继续使用官方入口。无人值守模式下，这项失败对应回执中的 `daily-profile-missing`。
 
 ### 提示版本或可执行文件不匹配
 
-- `Unsupported or ambiguous Codex package`（无人值守回执 `unsupported-package`）。重新执行[快速开始](#快速开始)第 2 步，核对是否只有一个匹配的 x64 MSIX。如果 Codex 已更新到表外版本，请用官方入口继续使用，等壁纸项目更新兼容包。
+- `Unsupported or ambiguous Codex package`（无人值守回执 `unsupported-package`）。重新执行[快速开始](#快速开始-zip)第 2 步，核对是否只有一个匹配的 x64 MSIX。如果 Codex 已更新到表外版本，请用官方入口继续使用，等壁纸项目更新兼容包。
 - `Original executable or app registration did not match`（无人值守回执 `executable-or-app-registration-mismatch`）。即使包名匹配，EXE 的 SHA-256 或 Windows 应用登记也可能不一致。请用官方入口确认 Codex 能打开。若官方入口可用而专用入口仍报错，请保留该提示以便排查。
 
 这两种不匹配都发生在壁纸接入之前。专用 CMD 在此阶段直接显示控制台提示。请保留启动器的版本、登记和摘要检查，使用官方入口继续打开原界面。
 
 ### Wallpaper Engine 素材无法播放
 
-候选只处理本机已下载项目。视频主素材通过本地 File 通路支持到 1 GiB，其他素材和兼容回退上限为 512 MiB。离线 Web 的 HTML 超过 512 KiB、无法读取或含 `<script>` 时，会尝试使用作者预览。外链资源会被屏蔽，页面可能只显示本地内容。
+本工具只处理本机已下载项目。视频主素材通过本地 File 通路支持到 1 GiB，其他素材和兼容回退上限为 512 MiB。离线 Web 的 HTML 超过 512 KiB、无法读取或含 `<script>` 时，会尝试使用作者预览。外链资源会被屏蔽，页面可能只显示本地内容。
 
 ### 切换壁纸出现黑屏、卡住或画面未更新
 
@@ -247,12 +249,12 @@ pnpm-lock.yaml
 
 ## 已知限制
 
-- 当前是开发候选，不是完成全部验收的稳定版本。
+- 独立标准账户全流程、完整实机矩阵及长期运行仍待验证。
 - 只支持 Windows；没有 macOS、Linux 或移动端实现。
 - 精确支持 Codex `26.1117.4957.0`、`26.1117.3838.0` 和 `26.1111.2228.0` 三组已记录身份；可信但未登记的版本只能经主界面探测后接入。已登记包的摘要漂移、未知身份和多主进程都会失败关闭，不能绕过包、登记、摘要或主界面核验。
-- 当前候选只支持一个经核验的 Codex 主窗口。出现两个精确主页面时失败关闭；同源 `storage` 只同步已注入页面的设置，不代表真实第二窗口会获得壁纸。
+- 当前版本只支持一个经核验的 Codex 主窗口。出现两个精确主页面时失败关闭；同源 `storage` 只同步已注入页面的设置，不代表真实第二窗口会获得壁纸。
 - 原 Codex 入口尚不能自动接入；每次必须从专用启动器进入。
-- 界面文案只有简体中文，英文和日文文档不等于多语言 UI。
+- 安装向导支持简体中文、英语和日语。壁纸设置界面目前使用简体中文。
 - 不支持联网 Web 壁纸；离线 Web 不能执行脚本或加载外部资源。
 - 不能保证所有 Wallpaper Engine 素材可播放。视频上限为 1 GiB，其他素材及兼容回退上限为 512 MiB；Scene 覆盖率、跨 DPI、主题组合和故障恢复仍需逐项实测，真实第二主窗口自动注入不在本次范围。
 - 真实登录/重启 Startup、完整真实宿主交互、30–60 分钟资源对照、8 小时基础和 7 天长期观察尚未完成。
