@@ -9,6 +9,7 @@ PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 WizardStyle=modern
+SetupIconFile={#Payload}\launcher\wallpaper.ico
 OutputBaseFilename=CodexWallpaper-{#Version}-x64
 UninstallDisplayIcon={app}\launcher\CodexWallpaper.exe
 Compression=lzma2/fast
@@ -64,8 +65,8 @@ Source: "{#Payload}\*"; DestDir: "{tmp}\candidate"; Flags: dontcopy recursesubdi
 Source: "{tmp}\candidate\*"; DestDir: "{app}"; Flags: external ignoreversion recursesubdirs
 
 [Icons]
-Name: "{userdesktop}\Codex Wallpaper"; Filename: "{app}\launcher\CodexWallpaper.exe"; Tasks: desktop
-Name: "{userprograms}\Codex Wallpaper"; Filename: "{app}\launcher\CodexWallpaper.exe"; Tasks: menu
+Name: "{userdesktop}\Codex Wallpaper"; Filename: "{app}\launcher\CodexWallpaper.exe"; IconFilename: "{app}\launcher\wallpaper.ico"; Tasks: desktop
+Name: "{userprograms}\Codex Wallpaper"; Filename: "{app}\launcher\CodexWallpaper.exe"; IconFilename: "{app}\launcher\wallpaper.ico"; Tasks: menu
 Name: "{userstartup}\Codex Wallpaper"; Filename: "{app}\launcher\CodexWallpaper.exe"; Parameters: "--startup"; Check: EnableLogin; Flags: uninsneveruninstall
 
 [Run]

@@ -32,6 +32,7 @@ Expand-Archive -LiteralPath $archive -DestinationPath "$stage\inno"
 $tools = "$stage\inno\tools"
 Copy-Item -LiteralPath "$tools\license.txt" -Destination "$payload\Inno-LICENSE.txt"
 Copy-Item -LiteralPath $node,$license -Destination $launcher
+Copy-Item -LiteralPath "$PSScriptRoot\wallpaper.ico" -Destination $launcher
 Copy-Item -LiteralPath "$root\package.json" -Destination $payload
 Copy-Item -LiteralPath "$root\launcher\vendor" -Destination $launcher -Recurse
 Copy-Item -LiteralPath "$root\launcher\Start-CodexWallpaper.ps1","$PSScriptRoot\maintenance.mjs" -Destination $launcher
@@ -46,7 +47,7 @@ foreach ($item in 'webwallgl.global.min.js','LICENSE','package.json','imgs') {
 }
 
 $compiler = "$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
-& $compiler /nologo /define:INSTALLED /target:winexe /optimize+ /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.Web.Extensions.dll "/out:$launcher\CodexWallpaper.exe" "$root\launcher\CodexWallpaperDesktop.cs"
+& $compiler /nologo /define:INSTALLED /target:winexe /optimize+ /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.Web.Extensions.dll "/win32icon:$launcher\wallpaper.ico" "/out:$launcher\CodexWallpaper.exe" "$root\launcher\CodexWallpaperDesktop.cs"
 if ($LASTEXITCODE) { throw 'Desktop compilation failed.' }
 & "$launcher\node.exe" --no-use-env-proxy "$launcher\maintenance.mjs" verify
 if ($LASTEXITCODE) { throw 'Invalid runtime payload.' }
