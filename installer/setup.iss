@@ -94,19 +94,22 @@ end;
 
 function StartupOwner: String;
 var
-  Link, Shell: Variant;
+  Shell, Folder, Item, Link: Variant;
   Script: String;
 begin
   Result := 'missing';
   if not FileExists(StartupPath) then exit;
   Result := 'other';
-  Shell := CreateOleObject('WScript.Shell');
-  Link := Shell.CreateShortcut(StartupPath);
-  if (CompareText(Link.TargetPath, ExpandConstant('{app}\launcher\CodexWallpaper.exe')) = 0)
+  { WScript.Shell can return a legacy path on non-Chinese Windows. }
+  Shell := CreateOleObject('Shell.Application');
+  Folder := Shell.NameSpace(ExpandConstant('{userstartup}'));
+  Item := Folder.ParseName(ExtractFileName(StartupPath));
+  Link := Item.GetLink;
+  if (CompareText(Link.Path, ExpandConstant('{app}\launcher\CodexWallpaper.exe')) = 0)
      and (Link.Arguments = '--startup') then Result := 'installed';
   Script := Link.WorkingDirectory + '\Start-CodexWallpaper.ps1';
   if (Link.Description = 'Start the dedicated Codex wallpaper entry at Windows login.')
-    and (CompareText(Link.TargetPath, ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe')) = 0)
+    and (CompareText(Link.Path, ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe')) = 0)
     and (Link.Arguments = '-NoProfile -NonInteractive -STA -WindowStyle Hidden -File "' + Script + '" -Launch -Unattended')
     and FileExists(Script) then Result := 'zip';
 end;
