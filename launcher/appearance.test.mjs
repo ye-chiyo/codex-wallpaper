@@ -119,7 +119,39 @@ test("dragging blur and settings sliders only changes the intended wallpaper pix
     await set("[data-setting=" + k + "]", 0);
     await key();
   }
-  await p.evaluate((html) => (document.body.innerHTML = html), settings);
+  // Wide bands remain visible through the sticky header's local blur.
+  await p.evaluate(() => {
+    document.querySelector("#codex-wallpaper-p1 .media img").style.visibility =
+      "hidden";
+    document.querySelector("#codex-wallpaper-p1 .media").style.background =
+      "linear-gradient(to right, black 570px, white 570px)";
+    document.body.innerHTML =
+      '<main data-app-shell-main-surface style="height:100vh"><div class="bg-surface" style="background:#181818;height:100%"><div data-profile-scroll></div></div></main>';
+  });
+  const profile = await shot();
+  assert.ok(
+    profile[1] > 45 && profile[1] < 240,
+    "profile must reveal the wallpaper"
+  );
+  await p.evaluate((html) => {
+    document.body.innerHTML = html;
+    const header = document.createElement("div");
+    header.className = "sticky z-30 bg-surface after:from-surface";
+    header.style.cssText =
+      "background:#181818;position:absolute;inset:360px 0 auto;height:80px";
+    document.querySelector("[data-settings-panel]").append(header);
+  }, settings);
+  const header = await shot();
+  assert.ok(
+    header[1] > 35 && header[1] < 200,
+    "sticky filters should remain translucent"
+  );
+  await p.evaluate((html) => {
+    document.querySelector("#codex-wallpaper-p1 .media img").style.visibility =
+      "";
+    document.querySelector("#codex-wallpaper-p1 .media").style.background = "";
+    document.body.innerHTML = html;
+  }, settings);
   const native = await shot();
 
   if (native[2] < 20) errors.push("opaque settings");

@@ -1,6 +1,7 @@
 param(
     [switch]$Launch,
     [switch]$Installed,
+    [switch]$VerifyRuntime,
     [switch]$Unattended,
     [switch]$EnableStartup,
     [switch]$DisableStartup,
@@ -490,6 +491,14 @@ if (-not $owner -or $owner.CreationDate.ToString('o') -cne '{2}' -or
             $process.Dispose()
         }
     }
+}
+
+if ($VerifyRuntime) {
+    if (-not $Installed) { exit 2 }
+    $node = Get-WallpaperNode
+    $actual = & $node --no-use-env-proxy (Join-Path $PSScriptRoot 'maintenance.mjs') verify
+    if ($LASTEXITCODE -ne 0 -or $actual -ne 'runtime-verified') { exit 2 }
+    exit 0
 }
 
 $receipt = $null

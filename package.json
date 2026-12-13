@@ -1,6 +1,7 @@
 {
   "name": "codex-wallpaper",
   "private": true,
+  "version": "1.1.0",
   "type": "module",
   "packageManager": "pnpm@11.25.0",
   "devDependencies": {

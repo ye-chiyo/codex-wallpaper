@@ -3200,9 +3200,9 @@ test("reset clears runtime assets, failures, previews and pending requests", asy
     `(async () => {
       const api = globalThis.__codexWallpaperApi;
       const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-      const resetConfig = JSON.parse(
-        localStorage.getItem("codex-wallpaper-p1-config")
-      );
+      if (localStorage.getItem("codex-wallpaper-p1-config") !== null)
+        throw Error("Reset left old preferences in the profile");
+      const resetConfig = {};
       resetConfig.enabled = true;
       resetConfig.active = { kind: "workshop", id: "old-web" };
       localStorage.setItem(
@@ -7563,7 +7563,8 @@ test("profile and sticky settings filters reveal wallpaper without fading contro
     await startHtmlFixture(`<div data-app-shell-frame data-app-shell-feature-navigation="false" data-app-shell-application-menu-bar="true">
     <nav data-settings-nav-scroll-container></nav><main data-app-shell-main-surface>
     <div class="bg-surface" style="background:#181818"><div data-profile-scroll></div></div>
-    <div class="-top-(--settings-scroll-padding,0px) pt-panel pb-2" style="background:#181818"><button style="background:red">Filter</button></div>
+    <div class="sticky z-30 bg-surface after:from-surface -top-(--settings-scroll-padding,0px) pt-panel pb-2" style="background:#181818"><button style="background:red">Filter</button></div>
+    <div class="sticky z-30 bg-surface after:from-surface" style="background:#181818">Shared header</div>
     </main></div>`);
   const { port, options } = await startRuntimeFixture(
     t,
@@ -7579,6 +7580,7 @@ test("profile and sticky settings filters reveal wallpaper without fading contro
   assert.equal(colors[0], "rgba(0, 0, 0, 0)");
   assert.notEqual(colors[1], "rgb(24, 24, 24)");
   assert.equal(colors[2], "rgb(255, 0, 0)");
+  assert.notEqual(colors[3], "rgb(24, 24, 24)");
 });
 
 test("the read-only profile account row retains its native opacity and cursor when wallpaper is toggled", async (t) => {
@@ -9054,7 +9056,7 @@ test("static background is single, removable and persists disabled", async (t) =
           localStorage.getItem("codex-wallpaper-p1-config")
         );
         return {
-          activeKind: saved.active.kind,
+          stored: saved,
           imported: globalThis.__codexWallpaperApi.state().importedCount,
           state: globalThis.__codexWallpaperApi.state().state,
           root: document.querySelectorAll("#${rootId}, #${controlRootId}").length
@@ -9062,7 +9064,7 @@ test("static background is single, removable and persists disabled", async (t) =
       })()`,
       options
     ),
-    { activeKind: "builtin", imported: 0, state: "disabled", root: 0 }
+    { stored: null, imported: 0, state: "disabled", root: 0 }
   );
   await evaluateInPage(
     port,

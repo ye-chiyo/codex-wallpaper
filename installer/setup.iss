@@ -1,14 +1,15 @@
 ﻿[Setup]
 AppId=ye-chiyo.CodexWallpaper
 AppName=Codex Wallpaper
-AppVersion=1.1.0
+AppVersion={#Version}
+DisableWelcomePage=no
 DefaultDirName={localappdata}\Programs\Codex Wallpaper
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 WizardStyle=modern
-OutputBaseFilename=CodexWallpaper-1.1.0-x64
+OutputBaseFilename=CodexWallpaper-{#Version}-x64
 UninstallDisplayIcon={app}\launcher\CodexWallpaper.exe
 Compression=lzma2/fast
 CloseApplications=no
@@ -22,7 +23,15 @@ Name: english; MessagesFile: "compiler:Default.isl"
 Name: chinese; MessagesFile: "{#Chinese}"
 Name: japanese; MessagesFile: "compiler:Languages\Japanese.isl"
 
+[Messages]
+english.WelcomeLabel2=Sign in to the official Codex app once and exit it before setup. If it is missing, install Codex for Windows first.%n%nSetup includes Node and installs for the current user only.
+chinese.WelcomeLabel2=请先安装 Windows 版官方 Codex，登录一次，保存工作后完全退出。%n%n安装包已包含 Node，仅为当前用户安装。完成后按 Alt+Shift+S 打开壁纸设置。
+japanese.WelcomeLabel2=Windows 版の公式 Codex をインストールし、一度ログインしてから作業を保存し、完全に終了してください。%n%nNode は同梱され、現在のユーザーのみにインストールされます。
+
 [CustomMessages]
+english.Invalid=Unable to verify the installation files. Check the download checksum and local PowerShell policies.
+chinese.Invalid=安装文件校验失败。请核对下载文件的 SHA-256 和本机 PowerShell 策略。
+japanese.Invalid=ファイルを検証できません。ダウンロードの SHA-256 と PowerShell ポリシーを確認してください。
 english.Menu=Create a Start menu shortcut
 chinese.Menu=创建开始菜单快捷方式
 japanese.Menu=スタートメニューに追加
@@ -51,18 +60,25 @@ Name: startup; Description: "{cm:AutoStartProgram,Codex Wallpaper}"; Flags: unch
 Source: "{#Payload}\launcher\node.exe"; Flags: dontcopy
 Source: "{#Payload}\launcher\host-lock.mjs"; Flags: dontcopy
 Source: "{#Payload}\launcher\maintenance.mjs"; Flags: dontcopy
-Source: "{#Payload}\*"; DestDir: "{app}"; Excludes: "\package.json"; Flags: ignoreversion recursesubdirs
-Source: "{#Payload}\package.json"; DestDir: "{app}"; Flags: ignoreversion; AfterInstall: VerifyPayload
+Source: "{#Payload}\*"; DestDir: "{tmp}\candidate"; Flags: dontcopy recursesubdirs
+Source: "{tmp}\candidate\*"; DestDir: "{app}"; Flags: external ignoreversion recursesubdirs
 
 [Icons]
 Name: "{userdesktop}\Codex Wallpaper"; Filename: "{app}\launcher\CodexWallpaper.exe"; Tasks: desktop
 Name: "{userprograms}\Codex Wallpaper"; Filename: "{app}\launcher\CodexWallpaper.exe"; Tasks: menu
-Name: "{userstartup}\Codex Wallpaper"; Filename: "{app}\launcher\CodexWallpaper.exe"; Parameters: "--startup"; Tasks: startup; Flags: uninsneveruninstall
+Name: "{userstartup}\Codex Wallpaper"; Filename: "{app}\launcher\CodexWallpaper.exe"; Parameters: "--startup"; Check: EnableLogin; Flags: uninsneveruninstall
 
 [Run]
 Filename: "{app}\launcher\CodexWallpaper.exe"; Description: "{cm:LaunchProgram,Codex Wallpaper}"; Flags: postinstall nowait skipifsilent
 
 [Code]
+var
+  Migrate, RestoreRequired: Boolean;
+
+function EnableLogin: Boolean;
+begin
+  Result := Migrate or WizardIsTaskSelected('startup');
+end;
 function Maintenance(Folder, Action: String): Boolean;
 var
   Code: Integer;
@@ -95,9 +111,12 @@ begin
     and FileExists(Script) then Result := 'zip';
 end;
 
+function Snapshot(Action: String): Boolean; forward;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Owner: String;
+  Code: Integer;
 begin
   Result := CustomMessage('Busy');
   ExtractTemporaryFile('node.exe');
@@ -106,23 +125,37 @@ begin
   if not Maintenance(ExpandConstant('{tmp}'), 'idle') then exit;
   Result := CustomMessage('Conflict');
   Owner := StartupOwner;
-  if WizardIsTaskSelected('startup') then begin
-    if Owner = 'other' then exit;
-    if (Owner = 'zip') and (SuppressibleMsgBox(CustomMessage('Migrate'), mbConfirmation, MB_YESNO or MB_DEFBUTTON2, IDNO) <> IDYES) then exit;
+  Migrate := (Owner = 'zip') and (SuppressibleMsgBox(CustomMessage('Migrate'), mbConfirmation, MB_YESNO or MB_DEFBUTTON2, IDNO) = IDYES);
+  if WizardIsTaskSelected('startup') and (Owner <> 'missing') and (Owner <> 'installed') and not Migrate then exit;
+  Result := CustomMessage('Invalid');
+  ExtractTemporaryFiles('{tmp}\candidate\*');
+  if not Exec(ExpandConstant('{tmp}\candidate\launcher\CodexWallpaper.exe'), '--verify', '', SW_HIDE, ewWaitUntilTerminated, Code)
+     or (Code <> 0) then exit;
+  if FileExists(ExpandConstant('{app}\launcher\CodexWallpaper.exe')) then begin
+    Result := CustomMessage('Busy');
+    if not Snapshot('backup') then exit;
+    RestoreRequired := True;
   end;
   Result := '';
 end;
 
-procedure VerifyPayload;
+function Snapshot(Action: String): Boolean;
 begin
-  if not Maintenance(ExpandConstant('{app}\launcher'), 'verify') then
-    RaiseException(CustomMessage('Busy'));
+  Result := Maintenance(ExpandConstant('{tmp}'), Action + ' "' + ExpandConstant('{app}') + '"');
+end;
+
+procedure DeinitializeSetup;
+begin
+  if RestoreRequired then
+    if not Snapshot('restore') then
+      SuppressibleMsgBox(CustomMessage('Invalid'), mbError, MB_OK, IDOK);
 end;
 
 procedure CurStepChanged(Step: TSetupStep);
 begin
   if Step = ssPostInstall then begin
-    if not WizardIsTaskSelected('startup') and (StartupOwner = 'installed') then DeleteFile(StartupPath);
+    RestoreRequired := False;
+    if not EnableLogin and (StartupOwner = 'installed') then DeleteFile(StartupPath);
   end;
 end;
 

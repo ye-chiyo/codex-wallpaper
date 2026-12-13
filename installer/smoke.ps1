@@ -1,9 +1,10 @@
 # Installed-product tests must only run on a disposable, hosted Windows runner.
 $ErrorActionPreference = 'Stop'
+$version = (Get-Content "$PSScriptRoot\..\package.json" -Raw | ConvertFrom-Json).version
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') {
     throw 'Use a GitHub-hosted runner for installation and uninstall.'
 }
-$setup = (Get-Item "$PSScriptRoot\..\.build\CodexWallpaper-1.1.0-x64.exe").FullName
+$setup = (Get-Item "$PSScriptRoot\..\.build\CodexWallpaper-$version-x64.exe").FullName
 $target = Join-Path $env:RUNNER_TEMP ('Wallpaper ' + [char]0x58C1 + [char]0x7EB8)
 $entry = "$target\launcher\CodexWallpaper.exe"
 $startup = Join-Path ([Environment]::GetFolderPath('Startup')) 'Codex Wallpaper.lnk'
@@ -24,6 +25,17 @@ foreach ($path in $menu,$desktop) {
 }
 & "$PSScriptRoot\verify-runtime.ps1" -Launcher "$target\launcher"
 Invoke-Setup $setup '/LANG=japanese /TASKS=desktop,menu,startup'
+# Force a blocked upgrade failure with content distinguishable from the new payload.
+$client = "$target\launcher\client-runtime.mjs"
+Add-Content -LiteralPath $client -Value '// previous release' -Encoding UTF8
+$before = (Get-FileHash $client).Hash
+$guard = [IO.File]::Open("$target\node_modules\webwallgl\webwallgl.global.min.js",'Open','Read','None')
+try {
+    $failed = Start-Process -FilePath $setup -WindowStyle Hidden -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -PassThru -Wait
+    if (!$failed.ExitCode) { throw 'An upgrade with a locked payload must stop.' }
+} finally { $guard.Dispose() }
+if ((Get-FileHash $client).Hash -ne $before) { throw 'Upgrade damaged the previous release.' }
+& "$PSScriptRoot\verify-runtime.ps1" -Launcher "$target\launcher"
 Invoke-Setup $setup '/LANG=english'
 if ($shell.CreateShortcut($startup).TargetPath -ne $entry) { throw 'Upgrade lost startup preference.' }
 Invoke-Setup "$target\unins000.exe" ''

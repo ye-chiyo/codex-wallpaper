@@ -1,5 +1,8 @@
 import { createHash } from "node:crypto";
 
+const profileTrigger =
+  'button[aria-haspopup="menu"][aria-expanded="true"]:is([aria-label="打开个人资料菜单"],[aria-label="Open profile menu"],[aria-label="プロフィールメニューを開く"])';
+
 function createRuntimeStyles(rootId, controlsId) {
   const surface = "var(--app-color-background-surface, rgb(24 24 28))";
   const under = "var(--app-color-background-surface-under, rgb(12 12 16))";
@@ -29,7 +32,7 @@ function createRuntimeStyles(rootId, controlsId) {
   const splitTitlePaint = `html:has(${rightViewport}) #${rootId} [data-codex-wallpaper-layer]`;
   const panelColor =
     "color-mix(in srgb, var(--codex-wallpaper-panel-base) 96%, transparent)";
-  const profileAccountRow = `body:has(button[aria-haspopup='menu'][aria-expanded='true']:is([aria-label='打开个人资料菜单'], [aria-label='Open profile menu']))
+  const profileAccountRow = `body:has(${profileTrigger})
         [role='menu'][data-radix-menu-content][data-state='open'] > :first-child > [role='presentation']:first-child
         > [role='menuitem'][aria-disabled='true'][data-disabled]:only-child:has(> [data-menu-row-content] > [data-leading-icon-slot='menu'])`;
   return `
@@ -404,6 +407,13 @@ function createRuntimeStyles(rootId, controlsId) {
         block-size: var(--app-shell-application-menu-height, 0px);
         background: ${top};
       }
+      body [data-app-shell-main-surface] .sticky.bg-surface[class~='after:from-surface'] {
+        background: color-mix(in srgb, ${surface} 35%, transparent) !important;
+        backdrop-filter: blur(12px);
+      }
+      body [data-app-shell-main-surface] .sticky.bg-surface[class~='after:from-surface']::after {
+        background: transparent !important;
+      }
       /* Resolve the settings route once before matching its descendant rules. */
       body [data-app-shell-feature-navigation]:has([data-settings-nav-scroll-container]) { --codex-wallpaper-native-settings: active; }
       @container style(--codex-wallpaper-native-settings: active) {
@@ -422,14 +432,6 @@ function createRuntimeStyles(rootId, controlsId) {
           }
           & :where([class~='bg-background-secondary-soft-alpha']):focus-within {
             box-shadow: inset 0 0 0 1px var(--codex-wallpaper-line-strong), 0 0 0 2px color-mix(in srgb, var(--color-text-accent, rgb(51 156 255)) 20%, transparent);
-          }
-          & main[data-app-shell-main-surface] [class~='-top-(--settings-scroll-padding,0px)'] {
-            background: ${surfaceColor("var(--codex-wallpaper-settings-canvas-base)", "settings")} !important;
-            backdrop-filter: blur(12px);
-          }
-          & main[data-app-shell-main-surface] [class~='-top-(--settings-scroll-padding,0px)']::after {
-            background: transparent !important;
-            box-shadow: none !important;
           }
           & nav button[data-settings-panel-slug] {
             border-radius: var(--codex-wallpaper-radius-sm) !important;
@@ -543,7 +545,7 @@ export function runtimeSource(
   );
   return `(${createCodexWallpaperRuntime.toString()})(${JSON.stringify(
     payload
-  )}, ${JSON.stringify(css)}, ${JSON.stringify(candidateIdentity())}, ${JSON.stringify(hostReady)}, ${JSON.stringify(waitForMainInterface)}, ${JSON.stringify(desktopStartup)})`;
+  )}, ${JSON.stringify(css)}, ${JSON.stringify(candidateIdentity())}, ${JSON.stringify(hostReady)}, ${JSON.stringify(waitForMainInterface)}, ${JSON.stringify(desktopStartup)}, ${JSON.stringify(profileTrigger)})`;
 }
 
 function createCodexWallpaperRuntime(
@@ -552,7 +554,8 @@ function createCodexWallpaperRuntime(
   identity,
   initialHostReady = false,
   waitForMainInterface = false,
-  desktopStartup = false
+  desktopStartup = false,
+  triggerSelector
 ) {
   const rootId = "codex-wallpaper-p1";
   const controlsId = "codex-wallpaper-p1-controls";
@@ -3454,6 +3457,13 @@ function createCodexWallpaperRuntime(
     }
   }
 
+  function clearPreferences() {
+    clearTimeout(configSaveTimer);
+    configSaveTimer = null;
+    pendingConfigFields.clear();
+    config = { ...structuredClone(defaults), enabled: false };
+  }
+
   async function resetAll() {
     const requestId = crypto.randomUUID();
     resetWarning = null;
@@ -3502,9 +3512,10 @@ function createCodexWallpaperRuntime(
     cancelRuntimeWork(true);
     removeMountedRuntime();
     imported = [];
+    clearPreferences();
     localStorage.removeItem("codex-wallpaper-guide");
-    config = { ...structuredClone(defaults), enabled: false };
-    saveConfig();
+    localStorage.removeItem(configKey);
+    publishStartupPreview();
     installHotkey();
     if (peers.unresponsive)
       resetWarning = `项目数据已清除；${peers.unresponsive} 个窗口未响应，请关闭它们后复核导入库`;
@@ -3541,8 +3552,6 @@ function createCodexWallpaperRuntime(
 
   function bindProfileEntry() {
     const events = new AbortController();
-    const triggerSelector =
-      'button[aria-haspopup="menu"][aria-expanded="true"]:is([aria-label="打开个人资料菜单"],[aria-label="Open profile menu"],[aria-label="プロフィールメニューを開く"])';
     let entry;
     function attach(trigger) {
       const menu = document.getElementById(
@@ -4758,6 +4767,16 @@ function createCodexWallpaperRuntime(
     "storage",
     (event) => {
       if (event.key !== configKey && event.key !== null) return;
+      if (
+        event.key === configKey &&
+        event.newValue === null &&
+        localStorage.getItem(configKey) === null
+      ) {
+        clearPreferences();
+        imported = [];
+        void disable(false);
+        return;
+      }
       if (configSaveTimer || pendingConfigFields.size > 0) {
         const previous = config;
         const remote = readConfig();

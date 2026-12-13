@@ -127,6 +127,9 @@ exit 9
         while ($dialog -eq [IntPtr]::Zero -and $clock.ElapsedMilliseconds -lt 5000) {
             Start-Sleep -Milliseconds 50
             $dialog = [DesktopFailureDialogProbe]::Find($process.Id, $failureTitle)
+            if ($dialog -ne [IntPtr]::Zero -and ![DesktopFailureDialogProbe]::AllText($dialog).Contains($message)) {
+                $dialog = [IntPtr]::Zero
+            }
         }
         if ($dialog -eq [IntPtr]::Zero) { throw 'Failure dialog did not appear.' }
         if (-not [DesktopFailureDialogProbe]::AllText($dialog).Contains($message)) {
@@ -137,7 +140,7 @@ exit 9
             throw 'Failure dialog did not return the launcher exit code.'
         }
     } finally {
-        if (-not $process.HasExited) { $process.Kill() }
+        if (-not $process.HasExited) { $process.Kill(); $process.WaitForExit() }
         $process.Dispose()
         $env:CODEX_WALLPAPER_SUPPRESS_ERROR_UI = '1'
     }

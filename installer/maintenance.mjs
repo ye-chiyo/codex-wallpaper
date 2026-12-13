@@ -1,5 +1,13 @@
-import { access, readdir, unlink, lstat } from "node:fs/promises";
-import { join } from "node:path";
+import {
+  access,
+  readdir,
+  unlink,
+  lstat,
+  copyFile,
+  mkdir,
+  cp,
+} from "node:fs/promises";
+import { join, dirname } from "node:path";
 import { tmpdir } from "node:os";
 import { inspectHostLock } from "./host-lock.mjs";
 
@@ -31,7 +39,34 @@ async function clearCache() {
   }
 }
 
+// Inno's rollback removes new files but does not recover overwritten bytes.
+// Snapshot only files that the verified candidate is about to replace.
+async function backup(destination) {
+  const candidate = join(import.meta.dirname, "candidate");
+  const previous = join(import.meta.dirname, "previous");
+  await mkdir(previous, { recursive: true });
+  for (const name of await readdir(candidate, { recursive: true })) {
+    if (!(await lstat(join(candidate, name))).isFile()) continue;
+    const source = join(destination, name);
+    const info = await lstat(source, { throwIfNoEntry: false });
+    if (!info) continue;
+    if (!info.isFile() || info.isSymbolicLink())
+      throw Error("Unexpected file type");
+    const saved = join(previous, name);
+    await mkdir(dirname(saved), { recursive: true });
+    await copyFile(source, saved);
+  }
+}
+
 switch (process.argv[2]) {
+  case "backup":
+    await backup(process.argv[3]);
+    break;
+  case "restore":
+    await cp(join(import.meta.dirname, "previous"), process.argv[3], {
+      recursive: true,
+    });
+    break;
   case "verify":
     await import("./wallpaper-host.mjs");
     await import("./startup-preview.mjs");
@@ -44,7 +79,13 @@ switch (process.argv[2]) {
       "./node-LICENSE",
     ])
       await access(new URL(path, import.meta.url));
-    console.log(process.execPath);
+    // Windows PowerShell may decode redirected UTF-8 paths using the system code page.
+    if (
+      process.execPath.toLowerCase() !==
+      join(import.meta.dirname, "node.exe").toLowerCase()
+    )
+      throw Error("Unexpected Node runtime");
+    console.log("runtime-verified");
     break;
   case "idle":
   case "clear-cache":

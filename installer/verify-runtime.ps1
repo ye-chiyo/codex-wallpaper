@@ -15,8 +15,8 @@ try {
     if ((Get-FileHash $runtime).Hash -ne 'B3094D0B49F9AD602262A9921551737BB97637C05DD357A06AE98188D7290AA3') { throw 'Wrong runtime' }
     foreach ($prefix in '',"$folder;") {
         $env:Path = "$prefix$env:SystemRoot\System32;$env:SystemRoot"
-        $actual = & $runtime --no-use-env-proxy $maintenance verify
-        if ($LASTEXITCODE -or $actual -ne $runtime) { throw 'Runtime check failed' }
+        $check = Start-Process -FilePath "$Launcher\CodexWallpaper.exe" -ArgumentList '--verify' -WindowStyle Hidden -PassThru -Wait
+        if ($check.ExitCode) { throw 'Desktop entry could not load the bundled runtime' }
         & $runtime --no-use-env-proxy $maintenance idle
         if ($LASTEXITCODE) { throw 'Unexpected host' }
     }

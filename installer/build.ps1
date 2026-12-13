@@ -1,4 +1,5 @@
 $ErrorActionPreference = 'Stop'
+$version = (Get-Content "$PSScriptRoot\..\package.json" -Raw | ConvertFrom-Json).version
 $root = Split-Path -Parent $PSScriptRoot
 $build = Join-Path $root '.build'
 [void][IO.Directory]::CreateDirectory($build)
@@ -49,9 +50,9 @@ $compiler = "$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 if ($LASTEXITCODE) { throw 'Desktop compilation failed.' }
 & "$launcher\node.exe" --no-use-env-proxy "$launcher\maintenance.mjs" verify
 if ($LASTEXITCODE) { throw 'Invalid runtime payload.' }
-& "$tools\ISCC.exe" /Qp "/DPayload=$payload" "/DChinese=$chinese" "/O$build" "$PSScriptRoot\setup.iss"
+& "$tools\ISCC.exe" /Q "/DVersion=$version" "/DPayload=$payload" "/DChinese=$chinese" "/O$build" "$PSScriptRoot\setup.iss"
 if ($LASTEXITCODE) { throw 'Setup compilation failed.' }
-$exe = Get-Item "$build\CodexWallpaper-1.1.0-x64.exe"
+$exe = Get-Item "$build\CodexWallpaper-$version-x64.exe"
 $hash = (Get-FileHash $exe.FullName).Hash
 "$hash  $($exe.Name)" | Set-Content -LiteralPath "$($exe.FullName).sha256" -Encoding ASCII
 Write-Host "Built $($exe.FullName) $hash"
