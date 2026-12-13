@@ -1220,10 +1220,15 @@ async function waitForPort(profile) {
 }
 
 async function waitForPage(port, options) {
-  for (let attempt = 0; attempt < 300; attempt += 1) {
-    const href = await evaluateInPage(port, "location.href", options);
-    if (href === options.page) return;
-    await new Promise((resolve) => setTimeout(resolve, 50));
+  const deadline = Date.now() + 30_000;
+  while (Date.now() < deadline) {
+    try {
+      const href = await evaluateInPage(port, "location.href", options);
+      if (href === options.page) return;
+    } catch (error) {
+      if (!["ETIMEDOUT", "ECONNREFUSED"].includes(error.code)) throw error;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
   }
   throw new Error("Edge did not load the fixture page");
 }
@@ -3327,6 +3332,17 @@ test("import failure is visible and keeps the current wallpaper", async (t) => {
   assert.equal(result.configUnchanged, true);
 });
 
+// The library count changes before the first image finishes decoding.
+// Exercise failures against a displayed wallpaper, after its status has settled.
+const waitForImportedImage = `
+  for (let attempt = 0; attempt < 80; attempt += 1) {
+    if (document.querySelector("#${rootId} .media:not(.staged) img")) break;
+    await wait(25);
+  }
+  if (!document.querySelector("#${rootId} .media:not(.staged) img"))
+    throw new Error("Imported image was not displayed before the failure test");
+`;
+
 test("remove failure is visible and keeps imported media and config", async (t) => {
   const payload = { version: 1, library: [] };
   const { port, options } = await startRuntimeFixture(t, payload);
@@ -3350,10 +3366,7 @@ test("remove failure is visible and keeps imported media and config", async (t) 
       );
       input.files = transfer.files;
       input.dispatchEvent(new Event("change", { bubbles: true }));
-      for (let attempt = 0; attempt < 80; attempt += 1) {
-        if (api.state().importedCount === 1) break;
-        await wait(25);
-      }
+      ${waitForImportedImage}
       const configBefore = localStorage.getItem("codex-wallpaper-p1-config");
       const transaction = IDBDatabase.prototype.transaction;
       IDBDatabase.prototype.transaction = function (store, mode, ...rest) {
@@ -3430,10 +3443,7 @@ test("delete failure is visible and keeps imported media and config", async (t) 
       );
       input.files = transfer.files;
       input.dispatchEvent(new Event("change", { bubbles: true }));
-      for (let attempt = 0; attempt < 80; attempt += 1) {
-        if (api.state().importedCount === 1) break;
-        await wait(25);
-      }
+      ${waitForImportedImage}
       const configBefore = localStorage.getItem("codex-wallpaper-p1-config");
       const descriptor = Object.getOwnPropertyDescriptor(
         IDBFactory.prototype,
