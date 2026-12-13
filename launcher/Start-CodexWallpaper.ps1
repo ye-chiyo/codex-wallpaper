@@ -1,5 +1,6 @@
 param(
     [switch]$Launch,
+    [switch]$Installed,
     [switch]$Unattended,
     [switch]$EnableStartup,
     [switch]$DisableStartup,
@@ -259,9 +260,14 @@ function Get-LaunchFailureMessage($Outcome) {
     }
 }
 
+function Get-WallpaperNode {
+    if ($Installed) { return Join-Path $PSScriptRoot 'node.exe' }
+    return (Get-Command node.exe -CommandType Application | Select-Object -First 1).Source
+}
+
 function Test-WallpaperHost($Port, $LockFolder = [IO.Path]::GetTempPath()) {
     try {
-        $node = (Get-Command node.exe -CommandType Application | Select-Object -First 1).Source
+        $node = Get-WallpaperNode
         $raw = & $node --no-use-env-proxy $hostLockScript check --port ([string]$Port) --lock-folder $LockFolder 2>$null
         if ($LASTEXITCODE -ne 0) { return $false }
         return [bool](($raw | Out-String).Trim() | ConvertFrom-Json).valid
@@ -641,7 +647,7 @@ try {
         Write-Host 'Expected daily profile directory is missing. No activation attempted.'
         exit 2
     }
-    $node = (Get-Command node.exe -CommandType Application | Select-Object -First 1).Source
+    $node = Get-WallpaperNode
     if ((& $node --no-use-env-proxy --version) -notmatch '^v(2[4-9]|[3-9][0-9])\.') {
         throw 'Node.js with built-in WebSocket and --no-use-env-proxy support is required.'
     }

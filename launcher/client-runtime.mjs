@@ -17,10 +17,12 @@ function createRuntimeStyles(rootId, controlsId) {
   const workspace =
     "> [data-app-shell-workspace-row] > [data-app-shell-workspace]";
   const workspaceFrame = `body [data-app-shell-frame]:has(${workspace} > [data-app-shell-surface-backing])`;
-  const chatLayout = "[data-app-shell-main-content-layout]";
+  const chatLayout =
+    ":is([data-app-shell-main-content-layout], [class~='pt-(--app-shell-header-height)'] > [data-app-shell-main-pane])";
   const rightFocus =
     "[data-app-shell-main-surface] [data-app-shell-focus-area='right-panel']";
-  const paneViewport = "[data-app-shell-pane-content-viewport]";
+  const paneViewport =
+    ":is([data-app-shell-pane-content-viewport], [data-app-shell-tabs])";
   const rightViewport = `${rightFocus} ${paneViewport}`;
   const rightBody = `${rightFocus}:has(${paneViewport})`;
   const rightTitlebar = `${workspaceFrame}:has(${rightViewport}) [data-app-shell-titlebar]:has([data-app-shell-workspace-layout-toggle='right-panel'])`;
@@ -337,6 +339,7 @@ function createRuntimeStyles(rootId, controlsId) {
         background-image: none !important;
       }
       ${workspaceFrame} ${workspace} > [data-app-shell-left-panel-appearance] {
+        backdrop-filter: var(--codex-wallpaper-project-sidebar-blur);
         background-color: ${surfaceColor("var(--codex-wallpaper-surface-base)", "left")} !important;
       }
       ${workspaceFrame}[data-app-shell-application-menu-bar='true']::before {
@@ -396,13 +399,19 @@ function createRuntimeStyles(rootId, controlsId) {
       ${workspaceFrame} ${rightBody} :is([class~='bg-surface'][class*='--diffs-editor-selection-bg'], [data-testid='diff-preview-scroll'], [data-thread-find-target='review']:not([class~='electron:bg-surface'])) {
         background-color: transparent !important;
       }
+      body [data-app-shell-main-surface] .bg-surface:has(> [data-profile-scroll]) { background-color: transparent !important; }
+      ${menuFrame}:has([data-settings-nav-scroll-container])::before {
+        block-size: var(--app-shell-application-menu-height, 0px);
+        background: ${top};
+      }
       /* Resolve the settings route once before matching its descendant rules. */
-      body [data-app-shell-feature-navigation='true']:has([data-settings-nav-scroll-container]) { --codex-wallpaper-native-settings: active; }
+      body [data-app-shell-feature-navigation]:has([data-settings-nav-scroll-container]) { --codex-wallpaper-native-settings: active; }
       @container style(--codex-wallpaper-native-settings: active) {
-        body [data-app-shell-feature-navigation='true'] {
-          & main[data-app-shell-main-surface] :where([class~='electron:bg-surface']) { background-color: ${surfaceColor("var(--codex-wallpaper-settings-canvas-base)", "settings-canvas")} !important; }
+        body [data-app-shell-feature-navigation] {
+          & main[data-app-shell-main-surface] { background-color: ${surfaceColor("var(--codex-wallpaper-settings-canvas-base)", "settings")} !important; }
+          & main[data-app-shell-main-surface] :where([class~='electron:bg-surface']) { background-color: transparent !important; }
           & main[data-app-shell-main-surface] :where([class~='rounded-2xl'][class~='border-default']) {
-            background-color: ${surfaceColor("var(--codex-wallpaper-settings-card-base)", "settings-card")} !important;
+            background-color: transparent !important;
             border-color: var(--codex-wallpaper-line-strong) !important;
             border-radius: var(--codex-wallpaper-radius) !important;
             --color-border: var(--codex-wallpaper-line);
@@ -413,6 +422,14 @@ function createRuntimeStyles(rootId, controlsId) {
           }
           & :where([class~='bg-background-secondary-soft-alpha']):focus-within {
             box-shadow: inset 0 0 0 1px var(--codex-wallpaper-line-strong), 0 0 0 2px color-mix(in srgb, var(--color-text-accent, rgb(51 156 255)) 20%, transparent);
+          }
+          & main[data-app-shell-main-surface] [class~='-top-(--settings-scroll-padding,0px)'] {
+            background: ${surfaceColor("var(--codex-wallpaper-settings-canvas-base)", "settings")} !important;
+            backdrop-filter: blur(12px);
+          }
+          & main[data-app-shell-main-surface] [class~='-top-(--settings-scroll-padding,0px)']::after {
+            background: transparent !important;
+            box-shadow: none !important;
           }
           & nav button[data-settings-panel-slug] {
             border-radius: var(--codex-wallpaper-radius-sm) !important;
@@ -465,7 +482,8 @@ function createRuntimeStyles(rootId, controlsId) {
       body [data-app-shell-trailing-sidebar] [data-testid='diff-preview-scroll'] .composer-diff-simple-line { background-color: color-mix(in srgb, var(--app-color-background-surface-under, rgb(12 12 16)) 78%, transparent) !important; border-radius: var(--codex-wallpaper-radius-sm); }
       html:has(> #${rootId}) body [data-app-shell-main-surface] aside[data-app-shell-focus-area='right-panel']:has([role='tabpanel']) {
         background-color: color-mix(in srgb, var(--app-color-background-surface, rgb(24 24 28)) 86%, transparent) !important;
-        backdrop-filter: var(--codex-wallpaper-right-blur);
+        &:not(:has(${paneViewport})) { backdrop-filter: var(--codex-wallpaper-right-blur); }
+        &:has([data-app-shell-tabs]) { background-color: ${right} !important; }
         box-shadow: inset 1px 0 0 var(--codex-wallpaper-line);
         & [role='tablist'] { background-color: transparent !important; box-shadow: inset 0 -1px 0 var(--codex-wallpaper-line); }
         & :where([class~='electron:bg-surface']) { background-color: var(--codex-wallpaper-raised) !important; }
@@ -542,7 +560,6 @@ function createCodexWallpaperRuntime(
   const configKey = "codex-wallpaper-p1-config";
   const dbName = "codex-wallpaper-media";
   const dbStore = "media";
-  const settingsPanelOverlayOpacity = 0;
   let interfaceRules = [];
 
   const defaults = {
@@ -568,6 +585,7 @@ function createCodexWallpaperRuntime(
         left: null,
         sidebar: null,
         right: null,
+        settings: null,
       },
       fps: 30,
       volume: 0,
@@ -665,7 +683,6 @@ function createCodexWallpaperRuntime(
         if (!value || typeof value !== "object" || Array.isArray(value))
           return { error: "surfaceOverrides 结构无效" };
         for (const [scope, override] of Object.entries(value)) {
-          if (scope === "settings") continue;
           if (!surfaceScopes.has(scope))
             return { error: `surfaceOverrides 包含未知分区：${scope}` };
           if (
@@ -1437,6 +1454,7 @@ function createCodexWallpaperRuntime(
     const overrides = config.settings.surfaceOverrides || {};
     if (hasSurfaceOverride(scope))
       return Math.max(0, Math.min(100, Number(overrides[scope])));
+    if (scope === "settings") return 55;
     const factor = { chat: 0.25, sidebar: 1, right: 0 }[scope];
     return Math.min(100, Math.round(globalOpacity * (factor ?? 1)));
   }
@@ -1474,9 +1492,7 @@ function createCodexWallpaperRuntime(
       "left-opacity": `${surfaceOpacityValue("left")}%`,
       "sidebar-opacity": `${surfaceOpacityValue("sidebar")}%`,
       "right-opacity": `${surfaceOpacityValue("right")}%`,
-      "settings-opacity": `${settingsPanelOverlayOpacity}%`,
-      "settings-canvas-opacity": `${settingsPanelOverlayOpacity}%`,
-      "settings-card-opacity": `${settingsPanelOverlayOpacity}%`,
+      "settings-opacity": `${surfaceOpacityValue("settings")}%`,
       "settings-blur": blurFilter(config.settings.interfaceBlur),
       "chat-blur": blurFilter(config.settings.chatBlur),
       "right-blur": blurFilter(config.settings.rightBlur),
@@ -3358,7 +3374,8 @@ function createCodexWallpaperRuntime(
         surfaceOverrideControl("聊天区", "chat"),
         surfaceOverrideControl("左侧面板", "left"),
         surfaceOverrideControl("侧栏与顶部", "sidebar"),
-        surfaceOverrideControl("右侧面板", "right")
+        surfaceOverrideControl("右侧面板", "right"),
+        surfaceOverrideControl("设置栏", "settings")
       );
       const picture = settingsGroup(
         "壁纸画面",
@@ -3485,6 +3502,7 @@ function createCodexWallpaperRuntime(
     cancelRuntimeWork(true);
     removeMountedRuntime();
     imported = [];
+    localStorage.removeItem("codex-wallpaper-guide");
     config = { ...structuredClone(defaults), enabled: false };
     saveConfig();
     installHotkey();
@@ -3521,7 +3539,62 @@ function createCodexWallpaperRuntime(
     });
   }
 
+  function bindProfileEntry() {
+    const events = new AbortController();
+    const triggerSelector =
+      'button[aria-haspopup="menu"][aria-expanded="true"]:is([aria-label="打开个人资料菜单"],[aria-label="Open profile menu"],[aria-label="プロフィールメニューを開く"])';
+    let entry;
+    function attach(trigger) {
+      const menu = document.getElementById(
+        trigger.getAttribute("aria-controls")
+      );
+      if (
+        !menu?.matches(
+          '[role="menu"][data-radix-menu-content][data-state="open"]'
+        ) ||
+        !trigger.id ||
+        menu.getAttribute("aria-labelledby") !== trigger.id ||
+        menu.contains(entry ?? null)
+      )
+        return;
+      entry?.remove();
+      entry = document.createElement("button");
+      entry.type = "button";
+      entry.dataset.wallpaperSettingsEntry = "";
+      entry.setAttribute("role", "menuitem");
+      entry.style.cssText =
+        "display:block;width:100%;padding:8px 12px;text-align:start;color:inherit;cursor:pointer";
+      entry.textContent = "壁纸设置 · Alt+Shift+S";
+      entry.onclick = () => {
+        trigger.click();
+        if (panel && !panel.classList.contains("open")) void togglePanel();
+      };
+      menu.append(entry);
+    }
+    function check(event) {
+      const menu = event.target.closest?.(
+        '[role="menu"][data-radix-menu-content]'
+      );
+      if (!menu) return;
+      const trigger = document.getElementById(
+        menu.getAttribute("aria-labelledby")
+      );
+      if (trigger?.matches(triggerSelector)) attach(trigger);
+    }
+    for (const type of ["focusin", "pointerover"])
+      document.addEventListener(type, check, {
+        capture: true,
+        signal: events.signal,
+      });
+    document.querySelectorAll(triggerSelector).forEach(attach);
+    return () => {
+      events.abort();
+      entry?.remove();
+    };
+  }
+
   function bindUsageMenuInteraction() {
+    const removeProfileEntry = bindProfileEntry();
     const events = new AbortController();
     const marker = "data-codex-wallpaper-usage-action";
     const usageLabels = new Set([
@@ -3618,6 +3691,7 @@ function createCodexWallpaperRuntime(
     }
     return () => {
       events.abort();
+      removeProfileEntry();
       restoreRows();
     };
   }
@@ -4398,6 +4472,22 @@ function createCodexWallpaperRuntime(
     dim.className = "dim";
     layer.append(media, dim);
     controls.append(buildPanel());
+    if (
+      waitForMainInterface &&
+      !localStorage.getItem("codex-wallpaper-guide")
+    ) {
+      const guide = document.createElement("button");
+      guide.type = "button";
+      guide.textContent =
+        "Alt+Shift+S 打开壁纸设置 · Alt+Shift+W 停用或恢复壁纸　知道了 ×";
+      guide.style.cssText =
+        "position:fixed;bottom:18px;left:50%;transform:translateX(-50%);max-width:90vw;padding:12px 16px;border-radius:12px;background:#20232bed;color:white;pointer-events:auto;cursor:pointer";
+      guide.onclick = () => {
+        localStorage.setItem("codex-wallpaper-guide", "1");
+        guide.remove();
+      };
+      controls.append(guide);
+    }
     document.documentElement.append(style, root, controls);
     root.append(layer);
     if (hostReady && config.engineOptions?.auto) requestEngine("auto");

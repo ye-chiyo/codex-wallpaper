@@ -20,6 +20,9 @@ importers:
       lint-staged:
         specifier: ^17.6.0
         version: 17.6.0
+      playwright-core:
+        specifier: 1.56.1
+        version: 1.56.1
       prettier:
         specifier: ^3.9.10
         version: 3.9.10
@@ -73,6 +76,14 @@ packages:
         integrity: sha512-qcJu88Q2IWqJsDD529JKMdwGm/dvInW4HvQnRwiH9JtihJvzGOscDtHE3x1pBKeUOTysQ8kVmLnJ2kJu7yhcGA==,
       }
     engines: { node: ">=12" }
+
+  playwright-core@1.56.1:
+    resolution:
+      {
+        integrity: sha512-hutraynyn31F+Bifme+Ps9Vq59hKuUCz7H1kDOcBs+2oGguKkWTU50bBWrtz34OUWmIwpBTWDxaRPXrIXkgvmQ==,
+      }
+    engines: { node: ">=18" }
+    hasBin: true
 
   prettier@3.9.10:
     resolution:
@@ -137,6 +148,8 @@ snapshots:
       "@types/dom-webcodecs": 0.1.13
 
   picomatch@4.0.7: {}
+
+  playwright-core@1.56.1: {}
 
   prettier@3.9.10: {}
 

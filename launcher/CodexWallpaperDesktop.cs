@@ -21,25 +21,38 @@ internal static class CodexWallpaperDesktop
     [STAThread]
     private static int Main(string[] args)
     {
+        bool unattended = false;
+#if INSTALLED
+        if (args.Length > 1 || (args.Length == 1 && args[0] != "--startup")) return 2;
+        unattended = args.Length == 1;
+        string launcher = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Start-CodexWallpaper.ps1");
+#else
         if (args.Length != 1 || !Path.IsPathRooted(args[0]) || !File.Exists(args[0]))
             return 2;
 
+        string launcher = Path.GetFullPath(args[0]);
+#endif
         // Keep the wallpaper in physical pixels on high-DPI monitors.
         SetProcessDpiAwarenessContext(new IntPtr(-4)); // Per Monitor V2.
-        string launcher = Path.GetFullPath(args[0]);
         string cache = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             @"CodexWallpaper\P0b\startup-preview.json");
-        return Run(launcher, cache, Screen.FromPoint(Cursor.Position).WorkingArea);
+        return Run(launcher, cache, Screen.FromPoint(Cursor.Position).WorkingArea, unattended);
     }
 
-    internal static int Run(string launcher, string cache, Rectangle bounds)
+    internal static int Run(string launcher, string cache, Rectangle bounds, bool unattended = false)
     {
-        bool showFailureDialog =
+        bool showFailureDialog = !unattended &&
             Environment.GetEnvironmentVariable("CODEX_WALLPAPER_SUPPRESS_ERROR_UI") != "1";
         var start = new ProcessStartInfo
         {
             FileName = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"),
-            Arguments = "-NoProfile -NonInteractive -STA -File \"" + launcher + "\" -Launch",
+            Arguments = "-NoProfile -NonInteractive -STA " +
+#if INSTALLED
+                "-ExecutionPolicy RemoteSigned -File \"" + launcher + "\" -Launch -Installed" +
+                (unattended ? " -Unattended" : ""),
+#else
+                "-File \"" + launcher + "\" -Launch",
+#endif
             WorkingDirectory = Path.GetDirectoryName(launcher),
             UseShellExecute = false,
             CreateNoWindow = true,
@@ -47,7 +60,7 @@ internal static class CodexWallpaperDesktop
             RedirectStandardOutput = true,
             RedirectStandardError = true
         };
-        start.EnvironmentVariables["CODEX_WALLPAPER_DESKTOP_HANDSHAKE"] = "1";
+        if (!unattended) start.EnvironmentVariables["CODEX_WALLPAPER_DESKTOP_HANDSHAKE"] = "1";
         string playbackClock = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(cache)),
             "startup-clock-" + Guid.NewGuid().ToString("N") + ".txt");
         start.EnvironmentVariables["CODEX_WALLPAPER_PLAYBACK_CLOCK"] = playbackClock;

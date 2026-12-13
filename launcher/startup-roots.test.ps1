@@ -5,7 +5,7 @@ $tokens = $null
 $errorsFound = $null
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($launcher, [ref]$tokens, [ref]$errorsFound)
 if ($errorsFound) { throw ($errorsFound | Out-String) }
-foreach ($name in @('Get-CodexRoots', 'Get-StartupRootState', 'Test-DailyProfile', 'Test-LoopbackOwner', 'Test-WallpaperHost', 'Get-DedicatedRootState', 'Get-RecoverableRootState')) {
+foreach ($name in @('Get-WallpaperNode', 'Get-CodexRoots', 'Get-StartupRootState', 'Test-DailyProfile', 'Test-LoopbackOwner', 'Test-WallpaperHost', 'Get-DedicatedRootState', 'Get-RecoverableRootState')) {
     $definition = $ast.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }, $true)
     if (-not $definition) { throw "Missing launcher function: $name" }
     . ([scriptblock]::Create($definition.Extent.Text))

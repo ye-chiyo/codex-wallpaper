@@ -2,8 +2,17 @@
 
 [简体中文](README.md) | [English](README.en.md) | [日本語](README.ja.md)
 
-> **Project status: Windows development candidate.** Automated fixtures cover launch checks, media import, disable, and cleanup. An earlier release snapshot on x64 Codex `26.1117.3838.0` reached a dedicated cold start, restored settings, and returned to the official entry after cleanup. This update passed the user's manual desktop acceptance on 2026-11-25. Login startup and long-running stability remain pending. The current candidate supports only one verified Codex main window. [Candidate acceptance record](docs/planning/codex-wallpaper-candidate.md)
->
+## Download and install
+
+[GitHub Releases](https://github.com/ye-chiyo/codex-wallpaper/releases/latest) lists available downloads. v1.0.0 ships as a ZIP. The v1.1.0 installer is under validation and has not been released.
+
+1. Sign in once with the official Windows x64 Codex app, save your work and exit completely.
+2. When available, verify the SHA-256 of **CodexWallpaper-1.1.0-x64.exe** and double-click it. The candidate is unsigned. Check its source and keep Windows protections enabled. Setup installs for you alone and includes Node. Login startup is optional and can migrate an existing ZIP shortcut.
+3. Open **Codex Wallpaper** from Start or the desktop. Use the profile menu or **Alt+Shift+S** for settings and **Alt+Shift+W** to disable or restore. If incompatible, use the official entry.
+4. Exit before upgrading in place. Windows Installed apps keeps your data on uninstall by default. For a full reset, first confirm the clear action twice in wallpaper settings, then exit and choose to remove previews and logs during uninstall. Skipping the first step leaves imported copies and preferences intact.
+
+The developer tools and commands below apply to ZIP and source builds.
+
 > **Unofficial tool:** This is not an official OpenAI feature and does not imply OpenAI endorsement of compatibility or safety. A dedicated launcher verifies the local Codex installation, then adds local wallpaper and UI adaptation to the main window.
 >
 > Reference material: [Architecture](docs/architecture.md) · [Windows development candidate release notes](docs/releases/codex-wallpaper-windows-candidate.md)
@@ -32,7 +41,7 @@ The table describes the implementation, the recorded evidence, and the checks st
 | Shortcuts                          | `Alt+Shift+S` opens or closes settings and `Alt+Shift+W` disables or restores the wallpaper                                                      | Browser fixtures and earlier desktop checks cover restore. Shortcuts require window focus                                              |
 | Windows login startup (optional)   | Can create, inspect, and remove one per-user Startup shortcut                                                                                    | A temporary-directory fixture passed. Real sign-in, sign-out, restart, and repeated triggers remain pending                            |
 
-## Requirements
+## Requirements (ZIP)
 
 | Item       | Requirement                                                                                                                  |
 | ---------- | ---------------------------------------------------------------------------------------------------------------------------- |
@@ -51,7 +60,7 @@ The table describes the implementation, the recorded evidence, and the checks st
 
 The launcher checks the full package name, app registration `OpenAI.Codex_2p2nqsd0c76g0!App`, SHA-256 of the original EXE, daily profile, single main process, and main interface. A registered package with the exact hash uses the fast path. A trusted but unlisted version enters a main-interface compatibility probe. Unknown or untrusted packages, hash drift for a registered package, and multiple main processes fail closed before attachment and leave the original UI in place. See the [candidate acceptance record](docs/planning/codex-wallpaper-candidate.md) for desktop and fixture results.
 
-## Quick Start
+## Quick Start (ZIP)
 
 Follow these steps in PowerShell.
 
